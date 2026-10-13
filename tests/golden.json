@@ -1,0 +1,46 @@
+{
+  "_note": "回归基线：run_tests.py 会用仓库里的输入重新生成，并逐字节比对这里的 sha256。改了生成器或示例输入后，如果新结果是有意为之，就更新本文件 —— 否则它就是「意外改动了产物」的警报。",
+  "_howto": "python tests/run_tests.py             # 校验   |   --write 重写本文件（仅在确认改动是有意的时候）",
+
+  "artifacts": {
+    "examples/case1-from-ddl/spec.json": {
+      "sha256": "d08ed4dee11ab9cb9bda304007823e8eeb199493e781680abf5ef1f6f8b86cb8",
+      "what": "由 schema.sql + config.json 生成的规格；也用于验证导入器的确定性"
+    },
+    "examples/case1-from-ddl/output/course-platform-er.svg": {
+      "sha256": "7f04c0a9069e0d904d9d7d4aeafdc83955475d3be4b1d44aca37e75b5ef9724b",
+      "what": "case1 总图（5 实体 / 4 联系 / 1150x545，四项自检全 0）"
+    },
+    "examples/case2-detail/spec.json": {
+      "sha256": "ad801b8d9a3b4bd9ae1bb4310e534599505955cb06a09bbaf2d28666e0a8ee4d",
+      "what": "局部图规格（3 节点 / 9 属性椭圆的坐标）"
+    },
+    "examples/case2-detail/output/enroll-detail-er.svg": {
+      "sha256": "3ac8ebddc4799c4b8c90369f9399be1dc1ce9e0eddf0ef6b2175c2e291d186b6",
+      "what": "case2 局部图（1100x900，四项自检全 0）"
+    }
+  },
+
+  "self_checks": {
+    "examples/case1-from-ddl/spec.json": {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0},
+    "examples/case2-detail/spec.json":   {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0}
+  },
+
+  "ddl_importer": {
+    "_fixture": "tests/fixtures/generality-test.sql",
+    "_what": "合成 schema，专守三个曾经真实发生过的解析 bug：①显式 FOREIGN KEY（含非约定列名 head）②复合主键中间表判 m:n ③注释里转义单引号",
+    "entities": ["teacher", "class", "student"],
+    "join_tables": ["teacher_class"],
+    "relations": [
+      ["teacher", "class", "1", "n"],
+      ["teacher", "class", "1", "n"],
+      ["class", "student", "1", "n"],
+      ["teacher", "class", "m", "n"]
+    ]
+  },
+
+  "router": {
+    "examples/case1-from-ddl/spec.json": {"passed": true, "tier": 0},
+    "tests/fixtures/hub-25tables.json":  {"passed": false, "tier": 3}
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "_note": "语义覆盖文件。结构（表 / 列 / 主键 / 外键 / m:n 中间表）全部由 ddl_to_spec.py 自动判定，本文件只补「代码判不了、必须看语义」的一类东西：联系动词。中文名直接取自建表脚本的 COMMENT，无需在此重复。",
+  "relation_labels": {
+    "course.teacher_id": "授课",
+    "course.category_id": "归属",
+    "lesson.course_id": "包含",
+    "enrollment": "选修"
+  }
+}

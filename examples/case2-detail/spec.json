@@ -1,0 +1,24 @@
+{
+ "note": "局部 E-R 图示例：学生 ─选修─ 课程。对应 m:n 中间表 enrollment，演示「联系自身的属性」（选课时间 / 成绩 / 学期…）与主键属性加下划线。实体与联系都用虚构的课程平台域。",
+ "W": 1100,
+ "H": 900,
+ "nodes": {
+  "student": {"kind": "rect", "label": "学生", "sub": "student", "cx": 550, "cy": 190},
+  "course":  {"kind": "rect", "label": "课程", "sub": "course",  "cx": 550, "cy": 820},
+  "enroll":  {"kind": "diamond", "label": "选修", "cx": 550, "cy": 505}
+ },
+ "attrs": [
+  ["student", "学号",     250,   75, true],
+  ["student", "姓名",     850,   75, false],
+  ["enroll",  "选课时间", 190,  430, false],
+  ["enroll",  "成绩",     190,  505, false],
+  ["enroll",  "学期",     190,  580, false],
+  ["enroll",  "重修次数", 910,  467, false],
+  ["enroll",  "备注",     910,  553, false],
+  ["course",  "课程号",   250,  820, true],
+  ["course",  "课程名称", 850,  820, false]
+ ],
+ "relations": [
+  ["enroll", "student", "course", "m", "n"]
+ ]
+}

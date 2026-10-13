@@ -1,0 +1,272 @@
+#!/usr/bin/env python
+# -*- coding: utf-8 -*-
+"""erfigure 回归测试 —— 一条命令校验「仓库里的产物仍与仓库里的输入对应」。
+
+跑法：
+    python tests/run_tests.py            # 校验（CI / 交付前把关）
+    python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
+
+校验内容（全部为确定性、无需网络的纯计算）：
+  1. 确定性      —— 同一输入跑两次，字节一致
+  2. 产物一致    —— 由 schema.sql + config.json 重新生成的规格与 SVG，与仓库里
+                    已提交的产物逐字节一致（sha256 对齐 golden.json）
+  3. 自检        —— 两个示例的四项几何自检全 0
+  4. 导入器通用性 —— 合成 schema 夹具：显式外键（含非约定列名）、复合主键中间表、
+                    注释转义单引号；实体 / m:n / 联系集合与 golden 一致
+  5. 路由器      —— 12 表示例应判「无需拆图」，25 表枢纽拓扑应判「档 3 拆图」
+  6. 反向测试    —— 故意把两个实体摆重叠，自检必须报错并以非 0 退出（证明自检是活的）
+
+PNG 不纳入基线：它由 resvg 的版本决定，不是本仓库的确定性产物。
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+SCRIPTS = os.path.join(ROOT, 'scripts')
+sys.path.insert(0, SCRIPTS)
+
+CLI = os.path.join(SCRIPTS, 'erfigure.py')
+GOLDEN = os.path.join(HERE, 'golden.json')
+
+PASS, FAIL = [], []
+
+
+def sha256(path):
+    with open(path, 'rb') as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def check(name, cond, detail=''):
+    (PASS if cond else FAIL).append(name)
+    print('  %s %s%s' % ('PASS' if cond else 'FAIL', name,
+                         ('  <- ' + detail) if (detail and not cond) else ''))
+
+
+def rel(path):
+    return os.path.relpath(path, ROOT).replace('\\', '/')
+
+
+def canon_rel(r):
+    """联系的无序规范化：两端 + 基数，端点调序时基数跟着换，便于用集合比对。"""
+    _label, a, b, _rx, _ry, ca, cb = r
+    return (a, b, ca, cb) if a <= b else (b, a, cb, ca)
+
+
+def run_cli(args):
+    r = subprocess.run([sys.executable, CLI] + args, capture_output=True,
+                       text=True, encoding='utf-8', errors='replace', cwd=ROOT)
+    return r.returncode, (r.stdout or '') + (r.stderr or '')
+
+
+def load_spec_check(spec_path, detail=False):
+    """用生成器自己的纯函数跑一遍自检（不落盘）。"""
+    if detail:
+        import gen_er_detail
+        spec = gen_er_detail.load_spec(spec_path)
+        _svg, chk = gen_er_detail.build(spec)
+    else:
+        import gen_er
+        gen_er.load_spec(spec_path)
+        _svg, chk = gen_er.build()
+    return {k: chk[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
+
+
+# --------------------------------------------------------------------- 各项
+
+def t_artifacts(golden, tmp):
+    print('\n[1/6] 产物一致性与确定性（重新生成 → 逐字节比对）')
+    case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
+    case2 = os.path.join(ROOT, 'examples', 'case2-detail')
+
+    spec_a = os.path.join(tmp, 'spec_a.json')
+    spec_b = os.path.join(tmp, 'spec_b.json')
+    for out in (spec_a, spec_b):
+        rc, log = run_cli(['from-ddl', os.path.join(case1, 'schema.sql'),
+                           '-c', os.path.join(case1, 'config.json'),
+                           '-o', out, '--quiet'])
+        check('from-ddl 成功 (%s)' % os.path.basename(out), rc == 0, log.strip()[-300:])
+
+    committed_spec = os.path.join(case1, 'spec.json')
+    check('规格可复现（同一输入跑两次字节一致）', sha256(spec_a) == sha256(spec_b))
+    check('规格与已提交版本一致', sha256(spec_a) == sha256(committed_spec),
+          '%s != %s' % (sha256(spec_a)[:12], sha256(committed_spec)[:12]))
+    check('规格符合 golden 基线',
+          sha256(spec_a) == golden['artifacts'][rel(committed_spec)]['sha256'])
+
+    svg_a = os.path.join(tmp, 'c1_a.svg')
+    svg_b = os.path.join(tmp, 'c1_b.svg')
+    rc, log = run_cli(['gen', spec_a, '-o', svg_a, '--quiet'])
+    check('erfigure gen 成功（case1）', rc == 0, log.strip()[-300:])
+    run_cli(['gen', spec_b, '-o', svg_b, '--quiet'])
+    committed_svg1 = os.path.join(case1, 'output', 'course-platform-er.svg')
+    check('case1 出图可复现', sha256(svg_a) == sha256(svg_b))
+    check('case1 图与已提交版本一致', sha256(svg_a) == sha256(committed_svg1))
+    check('case1 图符合 golden 基线',
+          sha256(svg_a) == golden['artifacts'][rel(committed_svg1)]['sha256'])
+
+    committed_spec2 = os.path.join(case2, 'spec.json')
+    svg_c = os.path.join(tmp, 'c2.svg')
+    rc, log = run_cli(['detail', committed_spec2, '-o', svg_c, '--quiet'])
+    check('erfigure detail 成功（case2）', rc == 0, log.strip()[-300:])
+    committed_svg2 = os.path.join(case2, 'output', 'enroll-detail-er.svg')
+    if os.path.exists(svg_c):
+        check('case2 图与已提交版本一致', sha256(svg_c) == sha256(committed_svg2))
+        check('case2 图符合 golden 基线',
+              sha256(svg_c) == golden['artifacts'][rel(committed_svg2)]['sha256'])
+    else:
+        check('case2 图与已提交版本一致', False, '本次未产出 %s' % svg_c)
+    check('case2 规格符合 golden 基线',
+          sha256(committed_spec2) == golden['artifacts'][rel(committed_spec2)]['sha256'])
+    return spec_a
+
+
+def t_selfcheck(golden):
+    print('\n[2/6] 四项几何自检（示例应为全 0）')
+    for r, want in golden['self_checks'].items():
+        got = load_spec_check(os.path.join(ROOT, r.replace('/', os.sep)),
+                              detail='detail' in r)
+        check('%s → %s' % (r, got), got == want, '期望 %s' % want)
+
+
+def t_ddl_importer(golden):
+    print('\n[3/6] 导入器通用性（合成 schema 夹具）')
+    import ddl_to_spec as D
+    exp = golden['ddl_importer']
+    fixture = os.path.join(ROOT, exp['_fixture'].replace('/', os.sep))
+    with open(fixture, encoding='utf-8') as f:
+        spec = D.convert(f.read(), {}, do_route=True)
+
+    ents = sorted(e[0] for e in spec['entities'])
+    check('实体集合 = %s' % exp['entities'], ents == sorted(exp['entities']), str(ents))
+
+    joins = sorted(j['table'] for j in spec['_meta'].get('join_tables', []))
+    check('m:n 中间表 = %s' % exp['join_tables'], joins == sorted(exp['join_tables']), str(joins))
+
+    got_rel = sorted(map(canon_rel, spec['relations']))
+    want_rel = sorted(canon_rel(['', r[0], r[1], 0, 0, r[2], r[3]]) for r in exp['relations'])
+    check('联系集合（无序两端 + 基数）一致', got_rel == want_rel,
+          '\n       got  %s\n       want %s' % (got_rel, want_rel))
+
+    # 三个历史 bug 的直接断言
+    pairs = {frozenset((r[1], r[2])) for r in spec['relations']}
+    n_teacher_class = sum(1 for r in spec['relations']
+                          if frozenset((r[1], r[2])) == frozenset(('teacher', 'class')))
+    # class.teacher_id 与 class.head 两条显式外键都指向 teacher；
+    # 若 head 那条被误当成 INDEX 丢掉，这里就只剩 2 条（1:n + m:n 各一）
+    check('bug①：显式外键的非约定列名 class.head 未被丢掉',
+          n_teacher_class == 3, 'teacher-class 联系条数 = %d（期望 3）' % n_teacher_class)
+    check('bug①（附）：出现了非约定列名带来的额外联系而非只有命名约定的两条',
+          frozenset(('class', 'student')) in pairs, str(sorted(map(sorted, pairs))))
+
+    mn = [r for r in spec['relations'] if r[5] == 'm' and r[6] == 'n']
+    check("bug②：复合主键中间表被认成 m:n 联系（两端 = teacher / class）",
+          len(mn) == 1 and {mn[0][1], mn[0][2]} == {'teacher', 'class'}, str(mn))
+
+    names = [e[1] for e in spec['entities']]
+    check("bug③：注释里转义过的单引号 g''rade 仍解析出中文名", '班级' in names, str(names))
+
+
+def t_router(golden):
+    print('\n[4/6] 路由器（分档判定）')
+    import route_engine as R
+    for r, want in golden['router'].items():
+        res = R.route_file(os.path.join(ROOT, r.replace('/', os.sep)), rounds=8)
+        check('%s → tier %s passed=%s' % (r, res['tier'], res['passed']),
+              res['tier'] == want['tier'] and res['passed'] == want['passed'],
+              '实得 tier %s passed %s' % (res['tier'], res['passed']))
+        if want['tier'] == 3:
+            check('档 3 结论标注了「档 2 未实现」', res.get('unimplemented_tier2') is True)
+
+
+def t_negative(tmp):
+    print('\n[5/6] 反向测试（自检必须真的是活的）')
+    case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
+    with open(os.path.join(case1, 'spec.json'), encoding='utf-8') as f:
+        spec = json.load(f)
+    # 把 lesson 搬到与 course 完全重叠 —— 必然框重叠
+    ents = [list(e) for e in spec['entities']]
+    src = {e[0]: e for e in ents}
+    src['lesson'][3], src['lesson'][4] = src['course'][3], src['course'][4]
+    bad = os.path.join(tmp, 'overlap.json')
+    with open(bad, 'w', encoding='utf-8') as f:
+        json.dump({'entities': ents, 'relations': spec['relations'],
+                   'W': spec['W'], 'H': spec['H']}, f, ensure_ascii=False)
+
+    got = load_spec_check(bad)
+    check('重叠被检出（box_overlap > 0）', got['box_overlap'] > 0, str(got))
+    rc, log = run_cli(['check', bad])
+    check('erfigure check 以非 0 退出', rc != 0, 'rc=%s' % rc)
+    check('失败原因被打印出来', 'box_overlap' in log, log.strip()[-200:])
+
+
+def t_cli(tmp):
+    print('\n[6/6] CLI 可用性')
+    rc, log = run_cli(['--version'])
+    check('erfigure --version 可用', rc == 0 and 'erfigure' in log, log.strip())
+    rc, log = run_cli(['--help'])
+    for sub in ('gen', 'detail', 'from-ddl', 'route', 'check'):
+        check('帮助里列出子命令 %s' % sub, sub in log)
+    rc, _ = run_cli(['check', os.path.join(ROOT, 'examples', 'case1-from-ddl', 'spec.json')])
+    check('erfigure check 对合格图返回 0', rc == 0)
+
+
+# --------------------------------------------------------------------- 主流程
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='erfigure 回归测试')
+    ap.add_argument('--write', action='store_true', help='重写 golden.json（确认改动有意时使用）')
+    a = ap.parse_args(argv)
+
+    with open(GOLDEN, encoding='utf-8') as f:
+        golden = json.load(f)
+
+    print('erfigure 回归测试  根目录: %s' % ROOT)
+    with tempfile.TemporaryDirectory(prefix='erfigure_test_') as tmp:
+        t_artifacts(golden, tmp)
+        t_selfcheck(golden)
+        t_ddl_importer(golden)
+        t_router(golden)
+        t_negative(tmp)
+        t_cli(tmp)
+
+    print('\n%s' % ('-' * 68))
+    print('通过 %d 项，失败 %d 项' % (len(PASS), len(FAIL)))
+    if FAIL:
+        print('失败项：')
+        for f in FAIL:
+            print('  -', f)
+    if a.write:
+        return write_golden()
+    return 1 if FAIL else 0
+
+
+def write_golden():
+    """把当前实际产物回写进 golden.json（仅在确认改动是有意的时候用）。"""
+    with open(GOLDEN, encoding='utf-8') as f:
+        golden = json.load(f)
+    case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
+    case2 = os.path.join(ROOT, 'examples', 'case2-detail')
+    for p in (os.path.join(case1, 'spec.json'),
+              os.path.join(case1, 'output', 'course-platform-er.svg'),
+              os.path.join(case2, 'spec.json'),
+              os.path.join(case2, 'output', 'enroll-detail-er.svg')):
+        golden['artifacts'][rel(p)]['sha256'] = sha256(p)
+    golden['self_checks'][rel(os.path.join(case1, 'spec.json'))] = load_spec_check(
+        os.path.join(case1, 'spec.json'))
+    golden['self_checks'][rel(os.path.join(case2, 'spec.json'))] = load_spec_check(
+        os.path.join(case2, 'spec.json'), detail=True)
+    with open(GOLDEN, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(golden, f, ensure_ascii=False, indent=2)
+        f.write('\n')
+    print('\n已重写 %s' % rel(GOLDEN))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

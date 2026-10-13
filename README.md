@@ -1,0 +1,245 @@
+# erfigure — 中文 E-R 图生成器（陈氏记号法）
+
+把「实体 + 联系」的清单，或一份 MySQL 建表脚本，一键生成**矢量 E-R 图**（SVG）：矩形 = 实体、菱形 = 联系、连线上标注基数（1 / n / m），另有属性级局部图（属性椭圆、主键带下划线）。零强制依赖。
+
+Turn a table list — or a raw `CREATE TABLE` script — into a clean SVG entity-relationship diagram (Chen notation), with a router that decides how hard the layout problem is and says so out loud.
+
+**设计取向：语义交给 LLM，几何与判定交给脚本。** 大模型负责从建表脚本 / 需求文档里判断「哪些表是实体、哪些 m:n 中间表该折成菱形、哪些外键是审计字段不进图」；坐标、避让、布局、自检、选档全部由代码计算，结果可复现。**LLM 不得覆盖自检结论。**
+
+<p>
+  <img src="examples/case1-from-ddl/output/png/course-platform-er.png" alt="example: E-R diagram generated from a DDL script" width="78%">
+</p>
+
+*示例：一份 6 张表的建表脚本 → 5 个实体 + 4 条联系（1150×545）。`python scripts/erfigure.py from-ddl examples/case1-from-ddl/schema.sql -c examples/case1-from-ddl/config.json -o spec.json --svg fig.svg`*
+
+---
+
+## 快速开始
+
+不需要 `pip install`，也没有强制依赖，Python 3.8+ 就能跑。
+
+```bash
+# ① 从建表脚本：SQL → 规格 → 图
+python scripts/erfigure.py from-ddl examples/case1-from-ddl/schema.sql \
+  -c examples/case1-from-ddl/config.json \
+  -o out/spec.json --svg out/fig.svg
+
+# ② 从规格 JSON 直接出图
+python scripts/erfigure.py gen examples/case1-from-ddl/spec.json -o out/fig.svg
+
+# ③ 属性级局部图（属性椭圆 + 主键下划线 + 联系自身的属性）
+python scripts/erfigure.py detail examples/case2-detail/spec.json -o out/detail.svg
+
+# ④ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
+python scripts/erfigure.py route examples/case1-from-ddl/spec.json
+python scripts/erfigure.py check examples/case1-from-ddl/spec.json
+```
+
+Windows 上有包装脚本，会自己找解释器，并顺手渲染 PNG：
+
+```powershell
+.\scripts\draw.ps1 gen .\examples\case1-from-ddl\spec.json -o .\out\fig.svg
+```
+
+跑完会打印两行，第二行是自检结果，**四项全 0 才算合格**，不合格以退出码 1 结束：
+
+```
+entities=5  relations=4
+course-platform-er.svg             size=1150x545  rect_out=0  box_overlap=0  line_cross=0  line_thru=0
+SVG -> .../course-platform-er.svg | self-check OK
+```
+
+注意：自检**先写文件再校验**。不全 0 时 SVG 已经落盘（内容是最后一次布局的结果），只是退出码为 1 —— 别把它当成品交付。输出目录不存在时会自动创建。
+
+## 它产出的图长什么样
+
+| 特性 | 说明 |
+|---|---|
+| 矢量 SVG | Word 2016+ / LibreOffice 可直接插入，缩放不模糊 |
+| 陈氏记号法 | 矩形 = 实体（上中文名、下表名），菱形 = 联系，椭圆 = 属性（局部图） |
+| 基数标注 | 连线两端标 `1` / `n` / `m`，贴着**本端**的框（不按线段固定比例，否则多个数字会在中段挤成一团） |
+| 主键下划线 | 局部图里的主键属性名带下划线 |
+| 无箭头、无填充色 | 图元一律 `fill="none"` + `stroke="black"`；另有一张白色底衬 `rect` 铺满画布 |
+| 宋体优先 | 非 Windows 会回退到 Songti SC / Noto Serif CJK |
+| 四项自检 | 越界、框重叠、连线交叉、连线穿框，任一不为 0 即本次生成不合格 |
+
+## 为什么适合配合 Agent 使用
+
+这个工具把「写什么」和「怎么画」彻底分开：
+
+| 环节 | 谁来做 | 理由 |
+|---|---|---|
+| 读建表脚本 / 文档，判断实体与联系 | LLM | 本来就是模型擅长的：哪些表是主体、哪些是 m:n 中间表、哪些外键是审计字段 |
+| 决定中文名与联系动词（「拥有 / 安置 / 触发」） | LLM 或人 | 语义判断，代码判不出来 |
+| 坐标、避让、布局、基数落点 | 脚本 | 确定性计算，不靠模型猜像素 |
+| 判断这张图对不对、该走哪一档 | 脚本自检 + 路由器 | 四项几何检查全 0 才产出；失败时打印具体是哪一项、哪个图元 |
+| 排不动时决定拆图 | LLM 执行，但**档位由脚本给** | 拆图是语义活；「排不排得动」是几何事实，不能让模型自信地猜 |
+
+对 agent 来说这是一份很干净的契约：**产出一份文本（规格或配置）→ 跑一条命令 → 读那一行自检输出**。
+
+## 分档路由：多难算「难」
+
+`route_engine.py` 是确定性纯函数，它先跑一遍生成器读自检，再决定档位：
+
+| 档 | 引擎 | 触发条件 | 现状 |
+|---|---|---|---|
+| **0** | `gen_er` 直排 | 给定坐标已经过了全部硬性自检 | 可用 |
+| **1** | `+ optimize_layout` 求解器 | 直排有硬伤，求解器只挪菱形后清零 | 可用 |
+| **2** | 整体布局引擎（换范式） | 求解器救不动 | **未实现** —— 见下 |
+| **3** | 拆图 | 求解器仍救不动 → 交给 LLM 按语义切成「总体图 + 局部图」 | 可用（论文图的标准做法）|
+
+**为什么不用表数选档**：实测锁死 n=25 / m=28，只变边怎么分布：
+
+| 拓扑 | 最大度 | 直排通过 | 求解器通过 |
+|---|---|---|---|
+| 边撒匀（mesh） | 4 | 0/3 | **3/3** |
+| 向 3 个中心表集中（hub） | 11 | 0/3 | **0/3** |
+| 向 5 个中心表集中（hub） | 8 | 0/3 | **0/3** |
+
+同样 25 张表、同样 28 条联系，**拓扑一集中就排不动**。所以决策输入是「自检 + 最大度数」，不是表数。
+
+**求解器的可靠区间**（随机分层拓扑，联系数 = 1.1n，每档 5 个种子）：
+
+| 实体数 | 12 | 14 | 16 | 18 | 20 | 22 | 25 | 30 | 36 | 49 | 64 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 合格率 | 5/5 | 5/5 | 5/5 | 5/5 | 5/5 | 4/5 | 5/5 | 1/3 | 2/3 | 0/3 | 0/3 |
+
+⇒ **12~25 个实体**是求解器的可靠区间；30 以上衰减；49 以上基本失效。
+
+**档 2 为什么没做**：枢纽型失败的原因是**几何过定** —— 一个实体框周长 2×(150+54) = 408 px，要挂 11 个 140 px 宽的菱形，怎么摆都重叠。径向布局（把卫星摊在中心表圆周上）能把交叉从 73 降到 27，但硬性自检仍是 0/3。这不是调参能解决的，必须换范式（正交走线 / 不把每条外键都画成菱形），所以路由器会**如实**给出档 3 并说明原因，而不是假装能排。
+
+## 两种输入
+
+### A. 规格 JSON（精确控制）
+
+```json
+{
+  "entities": [["teacher", "教师", "teacher", 995, 390]],
+  "relations": [["授课", "teacher", "course", 851, 154, "1", "n"]],
+  "W": 1150, "H": 545
+}
+```
+
+`entities` 每项是 `[id, 中文名, 表名, 中心x, 中心y]`；`relations` 每项是
+`[联系名, 实体A, 实体B, 菱形中心x, 菱形中心y, A端基数, B端基数]`。
+
+### B. MySQL 建表脚本（`from-ddl`）
+
+自动做的事：
+
+| 代码自动判 | 说明 |
+|---|---|
+| 实体 / 联系 | 表 → 实体；外键 → 联系 |
+| 外键 | 优先读显式 `FOREIGN KEY ... REFERENCES`；没有就按命名约定（`*_id` → 词根表）推断 |
+| m:n 中间表 | 判据 = 两外键 + 复合唯一键**或**复合主键 |
+| 中文名 | 直接取表 `COMMENT`（自动去掉「表」后缀） |
+| 布局 + 选档 | 分层 BFS 自动排坐标，再调路由器选档 |
+
+留在 `--config` 里的语义（代码判不了的四类）：
+
+```json
+{
+  "entity_labels":   {"teacher": "授课教师"},
+  "relation_labels": {"lesson.course_id": "包含", "enrollment": "选修"},
+  "join_tables":     ["enrollment"],
+  "exclude_fks":     ["borrow_record.operator_id"],
+  "alias":           {"operator": "staff"}
+}
+```
+
+## 两个参考案例（可直接复现）
+
+| | 案例一 | 案例二 |
+|---|---|---|
+| 输入 | `examples/case1-from-ddl/schema.sql` + `config.json` | `examples/case2-detail/spec.json` |
+| 内容 | 在线课程平台：6 张表 → 5 实体 + 4 联系（含 1 个 m:n） | 学生 ─选修─ 课程 的属性级局部图 |
+| 产出尺寸 | 1150×545 | 1100×900 |
+| 自检 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+两个案例的 `output/` 都存了**预期产出的 SVG + PNG**，可以直接打开对标。复现校验：跑 `python tests/run_tests.py`，它会重新生成并逐字节比对。
+
+## 四项自检
+
+| 字段 | 含义 | 合格值 |
+|---|---|---|
+| `rect_out` | 图元越出画布 | 0 |
+| `box_overlap` | 实体框 / 菱形互相重叠 | 0 |
+| `line_cross` | 两条连线真交叉（不含共享端点） | 0 |
+| `line_thru` | 连线穿过非端点的框 | 0 |
+
+前 4 项在 `route_engine` 里还分硬 / 软：`rect_out` / `box_overlap` / `line_thru` 是**任何情况都不该有的硬伤**；`line_cross` 规范不禁止、只伤可读性，所以求解器的交叉权重刻意压得很低（先把硬伤清掉更重要）。
+
+**自检管不了的事**（已知盲区）：①「自检全 0 ≠ 好看」—— 菱形被推离连线中点很远时自检照样通过；② 基数数字**粘连**（两个数字挤在一起）自检查不出来。
+
+## 参数
+
+`erfigure` 子命令：
+
+| 子命令 | 作用 |
+|---|---|
+| `gen <spec.json> [-o out.svg] [--quiet]` | 规格 → 总图 |
+| `detail <spec.json> [-o out.svg] [--quiet]` | 规格 → 局部图（属性椭圆） |
+| `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（+ 可选出图） |
+| `route <spec.json>` | 打印档位结论、证据、最可能的原因 |
+| `check <spec.json> [--detail]` | 只跑四项自检，不落盘（适合 CI） |
+
+底层脚本也都能单独跑（`--help` 查看）。
+
+## 可选：PNG 预览
+
+**主产物是 SVG。** PNG 只用于快速预览，需要额外的 Node 依赖：
+
+```bash
+npm install @resvg/resvg-js --no-audit --no-fund
+node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
+```
+
+没有 Node 也能用：`render_svg2png.js` 会打印一句提示并**正常退出（code 0）**，不污染构建流程。
+
+## 回归测试
+
+```bash
+python tests/run_tests.py            # 35 项校验
+python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
+```
+
+覆盖：确定性（同输入两次字节一致）、产物与已提交版本逐字节一致、四项自检全 0、
+导入器通用性夹具（显式外键 / 复合主键中间表 / 注释转义单引号）、路由分档、
+反向测试（故意重叠必须被检出并非 0 退出）、CLI 可用性。
+
+## 复现实测数据
+
+README 里的每张表都能用 `scripts/` 下的脚本重跑出来（都是确定性纯计算，不联网）：
+
+| 脚本 | 复现什么 |
+|---|---|
+| `stress_test.py` | 规模退化曲线（平铺 vs 分层） |
+| `threshold_scan.py` | 求解器可靠区间 12~25 |
+| `topology_scan.py` | 锁死 n / m，证明难度由度分布决定 |
+| `boundary_scan.py` | 边界扫描 + 枢纽/网格对比 |
+| `optimize_bench.py` | 求解器三档策略基准 |
+| `layout_hub.py` | 径向布局 spike（为什么档 2 不是调参问题） |
+
+## 已知限制
+
+1. **档 2 未实现**（见上）。大 schema 请用档 3 拆图。
+2. **总体图不含属性**，这是论文的标准做法；属性见局部图（`detail`）。
+3. **字宽是估算的。** 实体框按「汉字约 0.53em」定宽，换非等宽 CJK 字体时估宽可能偏小。
+4. **表注释若是坏字节无法还原。** 判据：含 `?` 且含非 ASCII。工具只检测并告警，
+   不做猜测式还原 —— 猜出来的中文比明说「不可读」更危险。中文名请在 config 里补。
+5. **尽量别用命令行传中文。** 若把调用语句写进 `.ps1` 脚本，该脚本必须存成
+   UTF-8 **with BOM**，否则中文字面量会被 PowerShell 5.1 按 GBK 读坏，
+   生成「内容乱码但自检依然全 0」的图。最稳的做法是把中文写进规格 JSON 或建表脚本的注释。
+
+## 作为 Agent Skill 使用
+
+整目录放进你的 skills 目录即可当成 Agent Skill 用（Claude Code / WorkBuddy / Cursor 等）。
+`SKILL.md` 是给 agent 看的调用手册：先问清什么 → 写成什么格式 → 跑哪条命令 → 看哪行输出判断成败。
+
+## 变更记录
+
+见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可证
+
+MIT License — 详见 [LICENSE](LICENSE)。
