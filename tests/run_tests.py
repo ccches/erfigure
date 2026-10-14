@@ -15,6 +15,8 @@
                     注释转义单引号；实体 / m:n / 联系集合与 golden 一致
   5. 路由器      —— 12 表示例应判「无需拆图」，25 表枢纽拓扑应判「档 3 拆图」
   6. 反向测试    —— 故意把两个实体摆重叠，自检必须报错并以非 0 退出（证明自检是活的）
+  7. 自动属性布局 —— case3 坐标留空 → layout_attrs 排位：自检全 0、可复现、与已提交产物
+                    一致；并验证它「确实重排了坐标」以及 6x6 规模不退化
 
 PNG 不纳入基线：它由 resvg 的版本决定，不是本仓库的确定性产物。
 """
@@ -64,8 +66,15 @@ def run_cli(args):
     return r.returncode, (r.stdout or '') + (r.stderr or '')
 
 
-def load_spec_check(spec_path, detail=False):
-    """用生成器自己的纯函数跑一遍自检（不落盘）。"""
+def load_spec_check(spec_path, detail=None):
+    """用生成器自己的纯函数跑一遍自检（不落盘）。
+
+    detail 留空时按规格内容判断：有 'nodes' 键就是局部图（gen_er_detail），
+    有 'entities' 的是总图（gen_er）—— 别按路径名猜。
+    """
+    if detail is None:
+        with open(spec_path, encoding='utf-8') as f:
+            detail = 'nodes' in json.load(f)
     if detail:
         import gen_er_detail
         spec = gen_er_detail.load_spec(spec_path)
@@ -80,7 +89,7 @@ def load_spec_check(spec_path, detail=False):
 # --------------------------------------------------------------------- 各项
 
 def t_artifacts(golden, tmp):
-    print('\n[1/6] 产物一致性与确定性（重新生成 → 逐字节比对）')
+    print('\n[1/7] 产物一致性与确定性（重新生成 → 逐字节比对）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     case2 = os.path.join(ROOT, 'examples', 'case2-detail')
 
@@ -127,15 +136,14 @@ def t_artifacts(golden, tmp):
 
 
 def t_selfcheck(golden):
-    print('\n[2/6] 四项几何自检（示例应为全 0）')
+    print('\n[2/7] 四项几何自检（示例应为全 0）')
     for r, want in golden['self_checks'].items():
-        got = load_spec_check(os.path.join(ROOT, r.replace('/', os.sep)),
-                              detail='detail' in r)
+        got = load_spec_check(os.path.join(ROOT, r.replace('/', os.sep)))
         check('%s → %s' % (r, got), got == want, '期望 %s' % want)
 
 
 def t_ddl_importer(golden):
-    print('\n[3/6] 导入器通用性（合成 schema 夹具）')
+    print('\n[3/7] 导入器通用性（合成 schema 夹具）')
     import ddl_to_spec as D
     exp = golden['ddl_importer']
     fixture = os.path.join(ROOT, exp['_fixture'].replace('/', os.sep))
@@ -173,7 +181,7 @@ def t_ddl_importer(golden):
 
 
 def t_router(golden):
-    print('\n[4/6] 路由器（分档判定）')
+    print('\n[4/7] 路由器（分档判定）')
     import route_engine as R
     for r, want in golden['router'].items():
         res = R.route_file(os.path.join(ROOT, r.replace('/', os.sep)), rounds=8)
@@ -185,7 +193,7 @@ def t_router(golden):
 
 
 def t_negative(tmp):
-    print('\n[5/6] 反向测试（自检必须真的是活的）')
+    print('\n[5/7] 反向测试（自检必须真的是活的）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     with open(os.path.join(case1, 'spec.json'), encoding='utf-8') as f:
         spec = json.load(f)
@@ -205,8 +213,71 @@ def t_negative(tmp):
     check('失败原因被打印出来', 'box_overlap' in log, log.strip()[-200:])
 
 
+def t_attr_layout(golden, tmp):
+    print('\n[6/7] 自动属性布局（坐标留空 → layout_attrs 排位）')
+    import gen_er_detail as D
+    case3 = os.path.join(ROOT, 'examples', 'case3-auto-attrs')
+    spec_path = os.path.join(case3, 'spec.json')
+    exp = golden['attr_layout']
+
+    with open(spec_path, encoding='utf-8') as f:
+        raw = json.load(f)
+    check('case3 输入的属性坐标确实全部留空',
+          all(len(a) == 3 for a in raw['attrs']), str(raw['attrs'][:2]))
+
+    spec = D.load_spec(spec_path)
+    placed, failed = D.layout_attrs(spec)
+    check('放置 %d / 失败 %d' % (placed, failed),
+          placed == exp['placed'] and failed == exp['failed'],
+          '期望 %d/%d' % (exp['placed'], exp['failed']))
+    _svg, chk = D.build(spec)
+    got = {k: chk[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
+    check('自动排完四项自检全 0', all(v == 0 for v in got.values()), str(got))
+
+    out_a = os.path.join(tmp, 'c3_a.svg')
+    out_b = os.path.join(tmp, 'c3_b.svg')
+    for out in (out_a, out_b):
+        rc, log = run_cli(['detail', spec_path, '-o', out, '--quiet'])
+        check('erfigure detail 成功（%s）' % os.path.basename(out), rc == 0,
+              log.strip()[-200:])
+    committed = os.path.join(case3, 'output', 'course-platform-detail-er.svg')
+    check('自动布局可复现（两次字节一致）', sha256(out_a) == sha256(out_b))
+    check('case3 图与已提交版本一致', sha256(out_a) == sha256(committed),
+          '%s != %s' % (sha256(out_a)[:12], sha256(committed)[:12]))
+    check('case3 图符合 golden 基线',
+          sha256(out_a) == golden['artifacts'][rel(committed)]['sha256'])
+
+    # 不经 load_spec 也能直接吃 3 元素写法
+    tiny = {'W': 400, 'H': 400, 'relations': [],
+            'nodes': {'x': dict(kind='rect', label='X', sub='x', cx=200, cy=200)},
+            'attrs': [['x', 'k', True], ['x', 'v', False]]}
+    p2, f2 = D.layout_attrs(tiny)
+    check('layout_attrs 直接吃 3 元素写法', p2 == 2 and f2 == 0, '%d/%d' % (p2, f2))
+
+    # 自动布局确实在排：同规格开 auto_attrs 后坐标与手写版不同，但仍要合格
+    man = D.load_spec(os.path.join(ROOT, 'examples', 'case2-detail', 'spec.json'))
+    aut = D.load_spec(os.path.join(ROOT, 'examples', 'case2-detail', 'spec.json'))
+    aut['auto_attrs'] = True
+    D.layout_attrs(aut)
+    moved = any(abs(a[2] - b[2]) > 1e-9 or abs(a[3] - b[3]) > 1e-9
+                for a, b in zip(man['attrs'], aut['attrs']))
+    check('自动布局确实重排了坐标（不是照抄）', moved)
+    _s2, chk2 = D.build(aut)
+    got2 = {k: chk2[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
+    check('case2 手写规格改走自动布局后仍全 0', all(v == 0 for v in got2.values()), str(got2))
+
+    # 规模能力不退化
+    import attr_layout_bench as B
+    big = B.make_spec(6, 6)
+    D.layout_attrs(big)
+    _s3, chk3 = D.build(big)
+    got3 = {k: chk3[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
+    check('6 实体 x 6 属性 全 0（规模能力不退化）',
+          all(v == 0 for v in got3.values()), str(got3))
+
+
 def t_cli(tmp):
-    print('\n[6/6] CLI 可用性')
+    print('\n[7/7] CLI 可用性')
     rc, log = run_cli(['--version'])
     check('erfigure --version 可用', rc == 0 and 'erfigure' in log, log.strip())
     rc, log = run_cli(['--help'])
@@ -233,6 +304,7 @@ def main(argv=None):
         t_ddl_importer(golden)
         t_router(golden)
         t_negative(tmp)
+        t_attr_layout(golden, tmp)
         t_cli(tmp)
 
     print('\n%s' % ('-' * 68))
@@ -252,15 +324,26 @@ def write_golden():
         golden = json.load(f)
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     case2 = os.path.join(ROOT, 'examples', 'case2-detail')
+    case3 = os.path.join(ROOT, 'examples', 'case3-auto-attrs')
     for p in (os.path.join(case1, 'spec.json'),
               os.path.join(case1, 'output', 'course-platform-er.svg'),
               os.path.join(case2, 'spec.json'),
-              os.path.join(case2, 'output', 'enroll-detail-er.svg')):
+              os.path.join(case2, 'output', 'enroll-detail-er.svg'),
+              os.path.join(case3, 'spec.json'),
+              os.path.join(case3, 'output', 'course-platform-detail-er.svg')):
         golden['artifacts'][rel(p)]['sha256'] = sha256(p)
     golden['self_checks'][rel(os.path.join(case1, 'spec.json'))] = load_spec_check(
         os.path.join(case1, 'spec.json'))
     golden['self_checks'][rel(os.path.join(case2, 'spec.json'))] = load_spec_check(
         os.path.join(case2, 'spec.json'), detail=True)
+    import gen_er_detail as D
+    s3 = D.load_spec(os.path.join(case3, 'spec.json'))
+    placed, failed = D.layout_attrs(s3)
+    golden['attr_layout']['placed'] = placed
+    golden['attr_layout']['failed'] = failed
+    golden['self_checks'][rel(os.path.join(case3, 'spec.json'))] = {
+        k: v for k, v in D.build(s3)[1].items()
+        if k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
     with open(GOLDEN, 'w', encoding='utf-8', newline='\n') as f:
         json.dump(golden, f, ensure_ascii=False, indent=2)
         f.write('\n')

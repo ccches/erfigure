@@ -30,7 +30,10 @@ python scripts/erfigure.py gen examples/case1-from-ddl/spec.json -o out/fig.svg
 # ③ 属性级局部图（属性椭圆 + 主键下划线 + 联系自身的属性）
 python scripts/erfigure.py detail examples/case2-detail/spec.json -o out/detail.svg
 
-# ④ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
+# ④ 属性坐标不用手写：只写 [实体, 属性名, 是否主键]，引擎自己铺环排位
+python scripts/erfigure.py detail examples/case3-auto-attrs/spec.json -o out/detail.svg
+
+# ⑤ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
 python scripts/erfigure.py route examples/case1-from-ddl/spec.json
 python scripts/erfigure.py check examples/case1-from-ddl/spec.json
 ```
@@ -147,16 +150,48 @@ SVG -> .../course-platform-er.svg | self-check OK
 }
 ```
 
-## 两个参考案例（可直接复现）
+## 属性坐标可以留空（自动排位）
 
-| | 案例一 | 案例二 |
-|---|---|---|
-| 输入 | `examples/case1-from-ddl/schema.sql` + `config.json` | `examples/case2-detail/spec.json` |
-| 内容 | 在线课程平台：6 张表 → 5 实体 + 4 联系（含 1 个 m:n） | 学生 ─选修─ 课程 的属性级局部图 |
-| 产出尺寸 | 1150×545 | 1100×900 |
-| 自检 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+局部图的属性椭圆不必手写坐标。三种写法等价：
 
-两个案例的 `output/` 都存了**预期产出的 SVG + PNG**，可以直接打开对标。复现校验：跑 `python tests/run_tests.py`，它会重新生成并逐字节比对。
+```json
+"attrs": [
+  ["student", "学号", true],               // ① 三元素：坐标留空
+  ["student", "姓名", null, null, false],  // ② 五元素但 cx / cy 写 null
+  ["student", "年级", 250, 75, false]      // ③ 坐标照写 —— 这一条就不动它
+]
+```
+
+顶层加 `"auto_attrs": true`，或命令行加 `--auto-layout`，则连已给的坐标也一并忽略、重排一遍。
+
+排位做法：以宿主节点为中心，把它的属性**等角**铺在一圈上，相位扫描挑朝向；一圈过不了就换更大的半径；仍不行退化为逐个贪心。
+
+**判据与四项自检同源**（同一套框多边形 + 同一套线段求交），所以「排位器认为可以」就等于「自检会是 0」。避让的对象包括：其它实体框、其它菱形、已放的属性椭圆、**联系主干线**，以及所有已放下的线段（主干 + 属性挂线）。最后一项必须与「新线不穿旧框」成对，否则先后顺序会决定自检结果 —— 这是实测踩到过的坑。
+
+排完会**按实际内容整体居中并重定画布**，所以只要触发过自动布局，节点坐标会被平移（这是该模式下唯一会动节点的地方）。
+
+### 规模边界（`scripts/attr_layout_bench.py` 可复现）
+
+默认实体间距 480×380、网格 3 列时：**1~12 个实体 × 每实体 2~10 个属性，四项自检全 0**，单次耗时从 <0.1s（小图）到约 3s（12 实体 × 10 属性）。
+
+每实体属性数上到 12 个则需要同步加大实体间距 —— 12 个 120×40 的椭圆绕一圈直径约 550px，间距不足时相邻实体的属性环必然重叠。那是**空间不够，不是排法有问题**：
+
+```bash
+python scripts/attr_layout_bench.py --ents 8 --attrs 12 --gap 620   # 间距一加就过
+```
+
+顺带一句实话：一个实体挂 12 个椭圆，图本身已经不好看了 —— 教材到这一步也是改用「属性列表 + 数据字典」。
+
+## 三个参考案例（可直接复现）
+
+| | 案例一 | 案例二 | 案例三 |
+|---|---|---|---|
+| 输入 | `examples/case1-from-ddl/schema.sql` + `config.json` | `examples/case2-detail/spec.json` | `examples/case3-auto-attrs/spec.json` |
+| 内容 | 在线课程平台：6 张表 → 5 实体 + 4 联系（含 1 个 m:n） | 学生 ─选修─ 课程 的属性级局部图，坐标手写 | 同域 3 实体 + 2 联系 + 13 属性，**属性坐标全部留空** |
+| 产出尺寸 | 1150×545 | 1100×900 | 1057×758 |
+| 自检 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+三个案例的 `output/` 都存了**预期产出的 SVG + PNG**，可以直接打开对标。复现校验：跑 `python tests/run_tests.py`，它会重新生成并逐字节比对。
 
 ## 四项自检
 
@@ -199,13 +234,14 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 35 项校验
+python tests/run_tests.py            # 48 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
 覆盖：确定性（同输入两次字节一致）、产物与已提交版本逐字节一致、四项自检全 0、
 导入器通用性夹具（显式外键 / 复合主键中间表 / 注释转义单引号）、路由分档、
-反向测试（故意重叠必须被检出并非 0 退出）、CLI 可用性。
+反向测试（故意重叠必须被检出并非 0 退出）、自动属性布局（确实重排了坐标、可复现、
+6×6 规模不退化）、CLI 可用性。
 
 ## 复现实测数据
 
@@ -219,11 +255,12 @@ README 里的每张表都能用 `scripts/` 下的脚本重跑出来（都是确�
 | `boundary_scan.py` | 边界扫描 + 枢纽/网格对比 |
 | `optimize_bench.py` | 求解器三档策略基准 |
 | `layout_hub.py` | 径向布局 spike（为什么档 2 不是调参问题） |
+| `attr_layout_bench.py` | 属性自动布局的规模边界（多少实体 × 多少属性还排得齐） |
 
 ## 已知限制
 
 1. **档 2 未实现**（见上）。大 schema 请用档 3 拆图。
-2. **总体图不含属性**，这是论文的标准做法；属性见局部图（`detail`）。
+2. **总体图不含属性**，这是论文的标准做法；属性见局部图（`detail`），局部图的属性坐标可以留空、交给自动排位（见上）。
 3. **字宽是估算的。** 实体框按「汉字约 0.53em」定宽，换非等宽 CJK 字体时估宽可能偏小。
 4. **表注释若是坏字节无法还原。** 判据：含 `?` 且含非 ASCII。工具只检测并告警，
    不做猜测式还原 —— 猜出来的中文比明说「不可读」更危险。中文名请在 config 里补。

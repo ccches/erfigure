@@ -1,0 +1,31 @@
+{
+ "note": "属性坐标全部留空（attrs 只给 [owner, name, key]），由 gen_er_detail 的自动布局排位。节点坐标仍由人给 —— 自动布局只管属性椭圆。",
+ "W": 1200,
+ "H": 900,
+ "nodes": {
+  "student": {"kind": "rect", "label": "学生", "sub": "student", "cx": 300, "cy": 200},
+  "teacher": {"kind": "rect", "label": "教师", "sub": "teacher", "cx": 900, "cy": 200},
+  "course":  {"kind": "rect", "label": "课程", "sub": "course",  "cx": 600, "cy": 560},
+  "enroll":  {"kind": "diamond", "label": "选修", "cx": 450, "cy": 380},
+  "teach":   {"kind": "diamond", "label": "授课", "cx": 750, "cy": 380}
+ },
+ "attrs": [
+  ["student", "学号",   true],
+  ["student", "姓名",   false],
+  ["student", "年级",   false],
+  ["student", "手机号", false],
+  ["teacher", "工号",   true],
+  ["teacher", "姓名",   false],
+  ["teacher", "职称",   false],
+  ["course",  "课程号", true],
+  ["course",  "课程名称", false],
+  ["course",  "学分",   false],
+  ["course",  "学时",   false],
+  ["enroll",  "选课时间", false],
+  ["enroll",  "成绩",   false]
+ ],
+ "relations": [
+  ["enroll", "student", "course",  "m", "n"],
+  ["teach",  "teacher", "course",  "1", "n"]
+ ]
+}

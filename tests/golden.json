@@ -13,17 +13,26 @@
     },
     "examples/case2-detail/spec.json": {
       "sha256": "ad801b8d9a3b4bd9ae1bb4310e534599505955cb06a09bbaf2d28666e0a8ee4d",
-      "what": "局部图规格（3 节点 / 9 属性椭圆的坐标）"
+      "what": "局部图规格（3 节点 / 9 个属性椭圆的坐标全是手写的）"
     },
     "examples/case2-detail/output/enroll-detail-er.svg": {
       "sha256": "3ac8ebddc4799c4b8c90369f9399be1dc1ce9e0eddf0ef6b2175c2e291d186b6",
       "what": "case2 局部图（1100x900，四项自检全 0）"
+    },
+    "examples/case3-auto-attrs/spec.json": {
+      "sha256": "ba26417055b9a0cbc69b65ebb3a28e5286016d809fe6278f83a54c7a5b6ea249",
+      "what": "自动属性布局的输入：attrs 只写 [owner, name, key]，坐标留空"
+    },
+    "examples/case3-auto-attrs/output/course-platform-detail-er.svg": {
+      "sha256": "cd81c270689388d4e8c167fd07fef5a621fc1ad4ccd8b8d036e56621b1f6ab33",
+      "what": "case3 由自动布局出的局部图（3 实体 / 13 属性 / 1057x758，四项自检全 0）"
     }
   },
 
   "self_checks": {
     "examples/case1-from-ddl/spec.json": {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0},
-    "examples/case2-detail/spec.json":   {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0}
+    "examples/case2-detail/spec.json":   {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0},
+    "examples/case3-auto-attrs/spec.json": {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0}
   },
 
   "ddl_importer": {
@@ -42,5 +51,12 @@
   "router": {
     "examples/case1-from-ddl/spec.json": {"passed": true, "tier": 0},
     "tests/fixtures/hub-25tables.json":  {"passed": false, "tier": 3}
+  },
+
+  "attr_layout": {
+    "_what": "自动属性布局：attrs 坐标留空时由 layout_attrs 排位，四项自检必须全 0",
+    "_case": "examples/case3-auto-attrs/spec.json",
+    "placed": 13,
+    "failed": 0
   }
 }
