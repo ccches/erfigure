@@ -89,7 +89,7 @@ def load_spec_check(spec_path, detail=None):
 # --------------------------------------------------------------------- 各项
 
 def t_artifacts(golden, tmp):
-    print('\n[1/7] 产物一致性与确定性（重新生成 → 逐字节比对）')
+    print('\n[1/8] 产物一致性与确定性（重新生成 → 逐字节比对）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     case2 = os.path.join(ROOT, 'examples', 'case2-detail')
 
@@ -136,14 +136,14 @@ def t_artifacts(golden, tmp):
 
 
 def t_selfcheck(golden):
-    print('\n[2/7] 四项几何自检（示例应为全 0）')
+    print('\n[2/8] 四项几何自检（示例应为全 0）')
     for r, want in golden['self_checks'].items():
         got = load_spec_check(os.path.join(ROOT, r.replace('/', os.sep)))
         check('%s → %s' % (r, got), got == want, '期望 %s' % want)
 
 
 def t_ddl_importer(golden):
-    print('\n[3/7] 导入器通用性（合成 schema 夹具）')
+    print('\n[3/8] 导入器通用性（合成 schema 夹具）')
     import ddl_to_spec as D
     exp = golden['ddl_importer']
     fixture = os.path.join(ROOT, exp['_fixture'].replace('/', os.sep))
@@ -181,7 +181,7 @@ def t_ddl_importer(golden):
 
 
 def t_router(golden):
-    print('\n[4/7] 路由器（分档判定）')
+    print('\n[4/8] 路由器（分档判定）')
     import route_engine as R
     for r, want in golden['router'].items():
         res = R.route_file(os.path.join(ROOT, r.replace('/', os.sep)), rounds=8)
@@ -193,7 +193,7 @@ def t_router(golden):
 
 
 def t_negative(tmp):
-    print('\n[5/7] 反向测试（自检必须真的是活的）')
+    print('\n[5/8] 反向测试（自检必须真的是活的）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     with open(os.path.join(case1, 'spec.json'), encoding='utf-8') as f:
         spec = json.load(f)
@@ -214,7 +214,7 @@ def t_negative(tmp):
 
 
 def t_attr_layout(golden, tmp):
-    print('\n[6/7] 自动属性布局（坐标留空 → layout_attrs 排位）')
+    print('\n[6/8] 自动属性布局（坐标留空 → layout_attrs 排位）')
     import gen_er_detail as D
     case3 = os.path.join(ROOT, 'examples', 'case3-auto-attrs')
     spec_path = os.path.join(case3, 'spec.json')
@@ -295,12 +295,82 @@ def t_attr_layout(golden, tmp):
           '%s != %s' % (sha256(out4)[:12], sha256(committed4)[:12]))
 
 
+def t_views(golden, tmp):
+    print('\n[7/8] 多档视图与局部取图（--view / --focus）')
+    case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
+    case5 = os.path.join(ROOT, 'examples', 'case5-views')
+    spec5 = os.path.join(case5, 'spec.json')
+    import gen_er_detail as D
+
+    gen = os.path.join(tmp, 'c5_spec.json')
+    rc, log = run_cli(['from-ddl', os.path.join(case1, 'schema.sql'),
+                       '-c', os.path.join(case1, 'config.json'),
+                       '-o', gen, '--detail', '--quiet'])
+    check('from-ddl --detail 成功（建表脚本 → 局部图规格）', rc == 0, log.strip()[-200:])
+    check('case5 局部图规格与已提交版本一致', sha256(gen) == sha256(spec5),
+          '%s != %s' % (sha256(gen)[:12], sha256(spec5)[:12]))
+    check('case5 规格符合 golden 基线',
+          sha256(spec5) == golden['artifacts'][rel(spec5)]['sha256'])
+
+    raw = D.load_spec(spec5)
+    shape = (sum(1 for n in raw['nodes'].values() if n['kind'] == 'rect'),
+             len(raw['relations']), len(raw['attrs']),
+             sum(1 for a in raw['attrs'] if a[4]))
+    check('case5 规格 = 5 实体 / 4 联系 / 11 属性（含 5 主键）', shape == (5, 4, 11, 5), str(shape))
+
+    outdir = os.path.join(tmp, 'v5')
+    rc, log = run_cli(['views', spec5, '-d', outdir, '--stem', 'course-platform'])
+    check('erfigure views 三档全成功', rc == 0, log.strip()[-300:])
+    for v, want in (('global', (0, 1150, 545)), ('basic', (5, 1178, 412)),
+                    ('full', (11, 1294, 478))):
+        spec = D.load_spec(spec5)
+        D.apply_view(spec, v)
+        D.layout_attrs(spec)
+        _svg, chk = D.build(spec)
+        got = {k: chk[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
+        got_shape = (len(spec['attrs']), spec['W'], spec['H'])
+        check('view=%s → 属性 %d / %dx%d / 自检全 0' % ((v,) + want),
+              got_shape == want and all(x == 0 for x in got.values()),
+              str(got_shape) + ' ' + str(got))
+        committed = os.path.join(case5, 'output', 'course-platform-%s.svg' % v)
+        produced = os.path.join(outdir, 'course-platform-%s.svg' % v)
+        check('view=%s 图与已提交版本一致' % v, sha256(produced) == sha256(committed))
+        check('view=%s 图符合 golden 基线' % v,
+              sha256(committed) == golden['artifacts'][rel(committed)]['sha256'])
+
+    # 局部取图：范围由 --focus/--depth 决定，深度应单调铺开
+    import scope
+    base = D.load_spec(spec5)
+    counts = []
+    for d in (0, 1, 2):
+        sub = scope.extract(base, 'student', d)
+        counts.append((sum(1 for n in sub['nodes'].values() if n['kind'] == 'rect'),
+                       len(sub['relations'])))
+    check('局部深度单调 0→(1,0) 1→(2,1) 2→(5,4)', counts == [(1, 0), (2, 1), (5, 4)],
+          str(counts))
+
+    local_json = os.path.join(case5, 'local-student.json')
+    gen_local = os.path.join(tmp, 'local-student.json')
+    local_svg = os.path.join(case5, 'output', 'course-platform-local-student.svg')
+    gen_svg = os.path.join(tmp, 'local-student.svg')
+    rc, log = run_cli(['scope', spec5, '--focus', 'student', '--depth', '1',
+                       '-o', gen_local, '--view', 'full', '--svg', gen_svg, '--quiet'])
+    check('erfigure scope 成功', rc == 0, log.strip()[-200:])
+    check('局部子图规格与已提交版本一致', sha256(gen_local) == sha256(local_json))
+    check('局部图与已提交版本一致', sha256(gen_svg) == sha256(local_svg))
+
+    # 两轴正交：范围（--focus）与深度（--view）可以叠加
+    rc, log = run_cli(['views', spec5, '-d', os.path.join(tmp, 'both'), '--stem', 'x',
+                       '--focus', 'lesson', '--depth', '1', '--views', 'global,full'])
+    check('--focus 与 --views 叠加可用', rc == 0, log.strip()[-300:])
+
+
 def t_cli(tmp):
-    print('\n[7/7] CLI 可用性')
+    print('\n[8/8] CLI 可用性')
     rc, log = run_cli(['--version'])
     check('erfigure --version 可用', rc == 0 and 'erfigure' in log, log.strip())
     rc, log = run_cli(['--help'])
-    for sub in ('gen', 'detail', 'from-ddl', 'route', 'check'):
+    for sub in ('gen', 'detail', 'views', 'scope', 'from-ddl', 'route', 'check'):
         check('帮助里列出子命令 %s' % sub, sub in log)
     rc, _ = run_cli(['check', os.path.join(ROOT, 'examples', 'case1-from-ddl', 'spec.json')])
     check('erfigure check 对合格图返回 0', rc == 0)
@@ -324,6 +394,7 @@ def main(argv=None):
         t_router(golden)
         t_negative(tmp)
         t_attr_layout(golden, tmp)
+        t_views(golden, tmp)
         t_cli(tmp)
 
     print('\n%s' % ('-' * 68))
@@ -344,17 +415,27 @@ def write_golden():
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     case2 = os.path.join(ROOT, 'examples', 'case2-detail')
     case3 = os.path.join(ROOT, 'examples', 'case3-auto-attrs')
-    for p in (os.path.join(case1, 'spec.json'),
-              os.path.join(case1, 'output', 'course-platform-er.svg'),
-              os.path.join(case2, 'spec.json'),
-              os.path.join(case2, 'output', 'enroll-detail-er.svg'),
-              os.path.join(case3, 'spec.json'),
-              os.path.join(case3, 'output', 'course-platform-detail-er.svg')):
-        golden['artifacts'][rel(p)]['sha256'] = sha256(p)
+    case5 = os.path.join(ROOT, 'examples', 'case5-views')
+    paths = [os.path.join(case1, 'spec.json'),
+             os.path.join(case1, 'output', 'course-platform-er.svg'),
+             os.path.join(case2, 'spec.json'),
+             os.path.join(case2, 'output', 'enroll-detail-er.svg'),
+             os.path.join(case3, 'spec.json'),
+             os.path.join(case3, 'output', 'course-platform-detail-er.svg'),
+             os.path.join(case5, 'spec.json'),
+             os.path.join(case5, 'local-student.json'),
+             os.path.join(case5, 'output', 'course-platform-global.svg'),
+             os.path.join(case5, 'output', 'course-platform-basic.svg'),
+             os.path.join(case5, 'output', 'course-platform-full.svg'),
+             os.path.join(case5, 'output', 'course-platform-local-student.svg')]
+    for p in paths:
+        golden['artifacts'].setdefault(rel(p), {})['sha256'] = sha256(p)
     golden['self_checks'][rel(os.path.join(case1, 'spec.json'))] = load_spec_check(
         os.path.join(case1, 'spec.json'))
     golden['self_checks'][rel(os.path.join(case2, 'spec.json'))] = load_spec_check(
         os.path.join(case2, 'spec.json'), detail=True)
+    for p in (os.path.join(case5, 'spec.json'), os.path.join(case5, 'local-student.json')):
+        golden['self_checks'][rel(p)] = load_spec_check(p)
     import gen_er_detail as D
     s3 = D.load_spec(os.path.join(case3, 'spec.json'))
     placed, failed = D.layout_attrs(s3)

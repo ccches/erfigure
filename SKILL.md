@@ -1,6 +1,6 @@
 ---
 name: erfigure
-description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m），另有属性级局部图（属性椭圆、主键带下划线、联系自身的属性）；内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、论文里的数据库设计图。
+description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），且可按实体切出局部子图并重新布局（`scope --focus`）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、论文里的数据库设计图。
 agent_created: true
 ---
 
@@ -18,10 +18,11 @@ erfigure/
 ├─ README.md                   给人类用户的文档
 ├─ layout_policy.json          四档策略 + LLM / 代码职责切分
 ├─ scripts/
-│  ├─ erfigure.py              统一 CLI（gen / detail / from-ddl / route / check）
+│  ├─ erfigure.py              统一 CLI（gen / detail / views / scope / from-ddl / route / check）
 │  ├─ gen_er.py                总图生成器（含四项自检）
-│  ├─ gen_er_detail.py         局部图生成器（属性椭圆）
-│  ├─ ddl_to_spec.py           建表脚本 → 规格（自动判实体 / 外键 / m:n 中间表）
+│  ├─ gen_er_detail.py         通用引擎（矩形 / 菱形 / 属性椭圆；--view 切 global/basic/full）
+│  ├─ scope.py                 取局部：以某实体为中心切子图并重新布局
+│  ├─ ddl_to_spec.py           建表脚本 → 规格（自动判实体 / 外键 / m:n；--detail 出局部图规格）
 │  ├─ route_engine.py          分档路由器（确定性，LLM 须服从）
 │  ├─ optimize_layout.py       布局求解器（两阶段贪心，代价与自检同口径）
 │  ├─ draw.ps1 / draw.sh       一键包装（**ps1 必须 UTF-8 with BOM**）
@@ -32,9 +33,10 @@ erfigure/
 │  ├─ case1-from-ddl/          6 张表 → 5 实体 + 4 联系（含 m:n）→ 总图
 │  ├─ case2-detail/            学生 ─选修─ 课程 的属性级局部图（坐标手写）
 │  ├─ case3-auto-attrs/        同域 13 个属性，坐标全留空 → 自动排位
-│  └─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
+│  ├─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
+│  └─ case5-views/             同源四张图：全局 / 基本 / 全属性 / 局部（focus=student）
 └─ tests/
-   ├─ run_tests.py             52 项回归
+   ├─ run_tests.py             75 项回归
    ├─ golden.json              产物哈希基线
    └─ fixtures/                通用性夹具 + 枢纽拓扑规格
 ```
@@ -48,11 +50,14 @@ erfigure/
      **属性坐标可以留空**，引擎自己排位（见「属性自动排位」）。
 2. **补语义** —— 代码判不出、只有你看得出的东西：中文名、联系动词（「拥有 / 安置 / 触发」）、
    哪些 2 外键表是 m:n 联系、哪些外键是审计字段该排除。写进 `--config`。
-3. **跑生成** —— 一节里的命令。
-4. **读自检行** —— 四项必须全 0。非 0 就按它指的位置改坐标/改规格后再跑，**不要把坏图交出去**。
-5. **读路由器结论** —— 如果 `from-ddl` 报了档 3（或你手动跑了 `route`），说明这张图**排不动**：
+3. **定范围与档位**（最容易被跳过的一步）—— 问清楚：要**整库总图**还是**某个实体的局部图**？
+   总图要不要带属性？答案决定 `--view`（`global` / `basic` / `full`）与 `scope --focus`。
+   拿不准就用 `views` 把三档各出一张给用户挑。
+4. **跑生成** —— 上一节里的命令。
+5. **读自检行** —— 四项必须全 0。非 0 就按它指的位置改坐标/改规格后再跑，**不要把坏图交出去**。
+6. **读路由器结论** —— 如果 `from-ddl` 报了档 3（或你手动跑了 `route`），说明这张图**排不动**：
    不要硬交，按「排不动怎么办」一节处理。
-6. **可选 PNG** —— 用户要预览时才跑；主产物是 SVG。
+7. **可选 PNG** —— 用户要预览时才跑；主产物是 SVG。
 
 ## 命令
 
@@ -60,15 +65,20 @@ erfigure/
 # 建表脚本 → 规格 → 图（一条链，最常用）
 python scripts/erfigure.py from-ddl schema.sql -c config.json -o spec.json --svg fig.svg
 
-# 规格 → 总图
-python scripts/erfigure.py gen spec.json -o fig.svg
+# 建表脚本 → 局部图规格（列作属性椭圆）→ 一次出全三档视图
+python scripts/erfigure.py from-ddl schema.sql -c config.json -o spec.json --detail
+python scripts/erfigure.py views spec.json -d figs/
 
-# 规格 → 局部图（属性椭圆 + 主键下划线）
-python scripts/erfigure.py detail detail-spec.json -o detail.svg
+# 规格 → 总图 / 局部图；--view 换属性口径（global / basic / full）
+python scripts/erfigure.py gen spec.json -o fig.svg
+python scripts/erfigure.py detail detail-spec.json -o detail.svg --view basic
+
+# 只画某个实体周围（局部图；--depth 按实体到实体算跳数）
+python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.json --view full
 
 # 只问档位 / 只看自检（都不落盘，check 可直接进 CI）
 python scripts/erfigure.py route spec.json
-python scripts/erfigure.py check spec.json [--detail]
+python scripts/erfigure.py check spec.json [--detail] [--view full]
 ```
 
 Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
@@ -137,6 +147,40 @@ Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
 键的写法：1:n 联系用 `"子表.外键列"`，m:n 联系用 `"中间表名"`。
 `join_tables` 只在「结构上判不出来」时才需要（例如日志表也长着两个外键）。
 
+## 先定档：属性画到多深（`--view`）
+
+同一份规格可以出三种图，差别只在属性这一层 —— 范围由规格决定，档位只管深度：
+
+| `--view` | 属性 | 教材叫法 | 用途 |
+|---|---|---|---|
+| `global` | 0 条 | 全局（总）E-R 图 | 讲系统有哪些事物、怎么关联 |
+| `basic` | 只剩主键 | 基本 E-R 图 | 在一张图上同时看见实体、联系与主键 |
+| `full`（默认） | 全部 | 局部（详）E-R 图 | 讲某个实体的字段构成 |
+
+**出图前先问清楚要哪一种** —— 全局图按惯例不画属性，别默认就上 `full`。
+一次出全三档（共用同一套骨架坐标，可叠着对照）：
+
+```bash
+python scripts/erfigure.py views spec.json -d figs/     # global / basic / full 各一张
+```
+
+## 取局部：图圈住多大（`--focus` / `--depth`）
+
+`--view` 管深度，`scope` 管范围 —— 两轴正交。`--depth` 按**实体到实体**算跳数：
+
+| `--depth` | 范围 |
+|---|---|
+| 0 | 只有该实体 |
+| 1 | + 直接相连的实体与它们之间的联系（常用） |
+| 2 | + 再往外一圈 |
+
+```bash
+python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.json --view full
+```
+
+菱形只在两端实体都留下时才保留（否则会剩一堆悬空菱形、坐标回落把画布撑虚）。
+`scope` 会把子图规格落盘，想手工微调就改那份 JSON 再重跑。
+
 ## 属性自动排位（局部图）
 
 属性坐标不必手写。引擎以宿主节点为中心，把它的属性**等角**铺在一圈上，相位扫描挑朝向；
@@ -200,8 +244,12 @@ Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
 **不要硬交一张自检不通过的图，也不要谎称「大概没问题」。** 按下面来：
 
 1. 先看路由器给的 `reason` —— 它会指名道姓：「中心表「设备」挂了 6 条联系，一个框周围摆不下这么多菱形」。
-2. 拆图：把总体图收缩成「主干实体 + 主干联系」，把密集区域拆成 2~3 张局部图（局部图可以带属性）。
-   大 schema 论文图本来就是这么画的，不是退而求其次。
+2. 拆图 —— 这一步现在是**机械的**，别再手工挪坐标：
+   - 整库出总图：`erfigure detail spec.json --view global -o total.svg`
+   - 挑密度高的实体，各自出一张局部详图：
+     `erfigure scope spec.json --focus <实体> --depth 1 -o local.json --view full`
+   - 合起来就是「总图 + 若干分图」。大 schema 论文图本来就是这么画的，不是退而求其次。
+     （「挑哪几个实体」仍是语义判断、由你决定；「切出来画不画得下」由脚本保证。）
 3. 若用户坚持要一张全图：如实说明**几何过定**的原因（一个实体框周长 2×(150+54)=408 px，
    挂不下 11 个 140 px 宽的菱形），并说明这不是调参能解决的 —— 必须换范式（正交走线 /
    不把每条外键都画成菱形），而这超出了当前工具范围。
@@ -255,7 +303,8 @@ Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
 
 ## 已知取舍
 
-- **总体图不含属性**是论文标准做法（属性见局部图）。局部图的属性也常是**节选**，属教科书式示意。
+- **属性深度要先定档**：全局（总）图按惯例 0 属性（论文标准做法），基本图只留主键，
+  详图才展开全部字段 —— 用 `--view` 切。局部图的属性也常是**节选**，属教科书式示意。
 - 两个审计外键（`*.user_id` 这类）默认不进图 —— 它们是操作人记录，不是业务联系；要在 config 里排除。
 - 宽度按「汉字约 0.53em」估算（宋体经验值）。换非等宽 CJK 字体可能估小导致横向溢出。
 - PNG 渲染依赖 `@resvg/resvg-js` 的版本，**不是**确定性产物，所以不纳入回归基线。
@@ -263,7 +312,7 @@ Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 48 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / CLI
+python tests/run_tests.py            # 75 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / CLI
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -271,6 +320,9 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 
 ## 变更记录
 
+- v0.3.0（2026-10-14）：`--view global|basic|full` 三档属性口径；`erfigure views` 一次出多档、
+  `erfigure scope` 取局部子图（档 3 拆图的机械化）；`from-ddl --detail` 直接出局部图规格；
+  示例 case5；回归 52 → 75 项。
 - v0.2.0（2026-10-14）：局部图的**属性坐标可留空**，自动等角排位 + 避让（判据与四项自检同源）；
   示例 case3、属性自动排位规模基准 `attr_layout_bench.py`；回归 35 → 48 项。
 - v0.1.0（2026-10-13）：总图 + 局部图 + 四项自检；DDL 导入器；分档路由器 + 求解器；

@@ -23,6 +23,8 @@
     python ddl_to_spec.py schema.sql -o spec.json
     python ddl_to_spec.py schema.sql -o spec.json --config overrides.json
     python ddl_to_spec.py schema.sql -o spec.json --no-route     # 不跑路由器
+    python ddl_to_spec.py schema.sql -o spec.json --detail       # 出「局部图规格」（列作属性椭圆）
+                                                                 # 再配 erfigure 的 --view 出多档视图
 
 覆盖文件（全部可选）：
     {
@@ -375,6 +377,64 @@ def build_spec(tables, cfg, report):
     return ents_meta, kept
 
 
+# ------------------------------------------------------------------ 升格为局部图规格
+
+def _col_label(c):
+    """列的中文名：优先用列注释，没有就退回列名。"""
+    return (c.get('comment') or '').strip() or c['name']
+
+
+def build_detail(tables, entities, relations):
+    """把「总图规格」升格成「局部图规格」——实体/联系转节点，列转属性椭圆。
+
+    列怎么取舍（概念模型口径，不是物理表口径）：
+      · 主键列      → 保留，画成带下划线的主键属性
+      · 外键列      → 不画（它已经被那条联系表达了，再画一遍是重复）
+      · 其余列      → 全画
+      · m:n 中间表除两个外键之外的列 → 挂到那条联系自己的菱形上
+        （对应「联系也可以有属性」，如「选修」上的成绩 / 学期）
+
+    属性一律**不带坐标**，交给 gen_er_detail.layout_attrs 自动排位 —— 于是
+    同一份规格配上 `--view global|basic|full` 就能出三种图。
+    """
+    by = {t['name']: t for t in tables}
+    nodes, rel_list = {}, []
+    for eid, label, table, cx, cy in entities:
+        nodes[eid] = {'kind': 'rect', 'label': label, 'sub': table,
+                      'cx': round(cx, 1), 'cy': round(cy, 1)}
+    for i, (label, a, b, cx, cy, ca, cb) in enumerate(relations):
+        rid = 'rel%d' % i
+        nodes[rid] = {'kind': 'diamond', 'label': label,
+                      'cx': round(cx, 1), 'cy': round(cy, 1)}
+        rel_list.append([rid, a, b, ca, cb])
+
+    attrs = []
+    for eid, label, table, cx, cy in entities:          # ① 实体列
+        t = by.get(table)
+        if not t:
+            continue
+        fkcols = set(f['col'] for f in t['fks'])
+        for c in t['cols']:
+            if c['name'] in fkcols:
+                continue
+            attrs.append([eid, _col_label(c), c['name'] in t['pk']])
+
+    join_by_pair = {frozenset(t.get('join_refs') or []): t
+                    for t in tables
+                    if t['is_join'] and len(t.get('join_refs') or []) == 2}
+    for rid, a, b, ca, cb in rel_list:                   # ② 联系自身列
+        jt = join_by_pair.get(frozenset((a, b)))
+        if not jt:
+            continue
+        fkcols = set(f['col'] for f in jt['fks'])
+        for c in jt['cols']:
+            if c['name'] in fkcols:
+                continue
+            attrs.append([rid, _col_label(c), False])
+
+    return {'nodes': nodes, 'attrs': attrs, 'relations': rel_list}
+
+
 # ------------------------------------------------------------------ 自动布局
 
 def layered_layout(ids, pairs):
@@ -459,7 +519,7 @@ def load_config(path):
     return cfg
 
 
-def convert(sql_text, cfg, do_route=True, optimize=None):
+def convert(sql_text, cfg, do_route=True, optimize=None, detail=False):
     tables = parse_ddl(sql_text)
     if not tables:
         raise SystemExit('没有解析到任何 CREATE TABLE —— 确认输入是建表脚本')
@@ -510,9 +570,34 @@ def convert(sql_text, cfg, do_route=True, optimize=None):
                                                'line_cross', 'line_thru')},
             'route': ({k: route[k] for k in ('tier', 'engine', 'passed', 'action',
                                              'reason')} if route else None)}
-    spec['_meta'] = meta
-    spec['_check'] = chk
-    return spec
+
+    out = spec
+    if detail:
+        # 升格成局部图规格：列 → 属性椭圆（坐标留空，出图时按 --view 自动排位）
+        import gen_er_detail as D
+        d = build_detail(tables, spec['entities'], spec['relations'])
+        d['W'], d['H'] = spec['W'], spec['H']
+        # 用副本跑一次自动排位 + 自检，只为报告「详图口径下放不放得下」，不改写出的坐标
+        probe = {'W': d['W'], 'H': d['H'],
+                 'nodes': {k: dict(v) for k, v in d['nodes'].items()},
+                 'attrs': [tuple(a) for a in d['attrs']],
+                 'relations': [tuple(r) for r in d['relations']]}
+        placed, failed = D.layout_attrs(probe)
+        _s, dchk = D.build(probe)
+        meta['detail'] = {
+            'attrs_total': len(d['attrs']),
+            'attrs_key': sum(1 for a in d['attrs'] if a[2]),
+            'entities': sum(1 for n in d['nodes'].values() if n['kind'] == 'rect'),
+            'relations': len(d['relations']),
+            'auto_placed': placed, 'auto_failed': failed,
+            'self_check': {k: dchk[k] for k in ('rect_out', 'box_overlap',
+                                                'line_cross', 'line_thru')},
+        }
+        out = d
+
+    out['_meta'] = meta
+    out['_check'] = chk
+    return out
 
 
 def print_report(spec, out_path=None):
@@ -560,13 +645,26 @@ def print_report(spec, out_path=None):
     c = m['self_check']
     print('  rect_out=%d  box_overlap=%d  line_cross=%d  line_thru=%d'
           % (c['rect_out'], c['box_overlap'], c['line_cross'], c['line_thru']))
-    if m['route']:
+    if m.get('route'):
         r = m['route']
         print('  路由器: 档 %s (%s) passed=%s' % (r['tier'], r['engine'], r['passed']))
         print('          %s' % r['reason'])
+    if m.get('detail'):
+        d = m['detail']
+        print()
+        print('== 局部图规格（列 → 属性椭圆）==')
+        print('  %d 实体 / %d 联系 / %d 属性（其中主键 %d 条）'
+              % (d['entities'], d['relations'], d['attrs_total'], d['attrs_key']))
+        print('  自动排位: 放置 %d / 失败 %d' % (d['auto_placed'], d['auto_failed']))
+        dc = d['self_check']
+        print('  详图口径自检  rect_out=%d  box_overlap=%d  line_cross=%d  line_thru=%d'
+              % (dc['rect_out'], dc['box_overlap'], dc['line_cross'], dc['line_thru']))
     if out_path:
         print('\nSPEC -> %s' % out_path)
     hard = c['rect_out'] or c['box_overlap'] or c['line_thru']
+    if m.get('detail'):
+        dc = m['detail']['self_check']
+        hard = hard or dc['rect_out'] or dc['box_overlap'] or dc['line_thru']
     return 0 if not hard else 1
 
 
@@ -580,6 +678,9 @@ def main(argv=None):
                                   % (GAPX, GAPY))
     ap.add_argument('--margin', type=float, help='画布边距（默认 %.0f）' % MARGIN)
     ap.add_argument('--no-route', action='store_true', help='不跑路由器，直接用直排坐标')
+    ap.add_argument('--detail', action='store_true',
+                    help='输出「局部图规格」（nodes + attrs + relations，列作属性椭圆）；'
+                         '再配 erfigure gen/detail/views 的 --view 出多档视图')
     ap.add_argument('--quiet', action='store_true', help='只输出 spec，不打印报告')
     a = ap.parse_args(argv)
 
@@ -597,11 +698,14 @@ def main(argv=None):
         with open(a.sql, encoding='gbk', errors='replace') as f:
             text = f.read()
 
-    spec = convert(text, load_config(a.config), do_route=not a.no_route)
+    spec = convert(text, load_config(a.config), do_route=not a.no_route,
+                   detail=a.detail)
     out = a.out or os.path.splitext(a.sql)[0] + '.spec.json'
     out = os.path.abspath(out)
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    payload = {k: spec[k] for k in ('entities', 'relations', 'W', 'H', '_meta')}
+    keys = ('nodes', 'attrs', 'relations', 'W', 'H', '_meta') if a.detail \
+        else ('entities', 'relations', 'W', 'H', '_meta')
+    payload = {k: spec[k] for k in keys}
     with open(out, 'w', encoding='utf-8', newline='\n') as f:
         json.dump(payload, f, ensure_ascii=False, indent=1)
     if a.quiet:

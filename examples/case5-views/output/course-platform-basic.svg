@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1178" height="412" viewBox="0 0 1178 412">
+<rect width="1178" height="412" fill="#ffffff"/>
+<line x1="147.3" y1="263.2" x2="278.6" y2="189.7" stroke="#000000" stroke-width="1.2"/>
+<line x1="339.4" y1="155.7" x2="470.7" y2="82.2" stroke="#000000" stroke-width="1.2"/>
+<line x1="510.8" y1="82.2" x2="486.2" y2="163.5" stroke="#000000" stroke-width="1.2"/>
+<line x1="457.3" y1="211.2" x2="405.8" y2="263.2" stroke="#000000" stroke-width="1.2"/>
+<line x1="656.9" y1="263.2" x2="649.6" y2="167.0" stroke="#000000" stroke-width="1.2"/>
+<line x1="619.4" y1="119.9" x2="560.9" y2="82.2" stroke="#000000" stroke-width="1.2"/>
+<line x1="922.6" y1="263.2" x2="809.9" y2="77.8" stroke="#000000" stroke-width="1.2"/>
+<line x1="726.1" y1="54.3" x2="594.0" y2="54.9" stroke="#000000" stroke-width="1.2"/>
+<line x1="1014.0" y1="290.2" x2="1034.0" y2="290.2" stroke="#000000" stroke-width="1.2"/>
+<line x1="145.8" y1="317.2" x2="203.2" y2="350.4" stroke="#000000" stroke-width="1.2"/>
+<line x1="444.0" y1="75.3" x2="416.0" y2="82.8" stroke="#000000" stroke-width="1.2"/>
+<line x1="425.8" y1="317.2" x2="483.2" y2="350.4" stroke="#000000" stroke-width="1.2"/>
+<line x1="705.8" y1="317.2" x2="763.2" y2="350.4" stroke="#000000" stroke-width="1.2"/>
+<polygon points="309.0,142.7 379.0,172.7 309.0,202.7 239.0,172.7" fill="none" stroke="#000000" stroke-width="1.2"/>
+<polygon points="478.2,160.1 548.2,190.1 478.2,220.1 408.2,190.1" fill="none" stroke="#000000" stroke-width="1.2"/>
+<polygon points="647.4,107.9 717.4,137.9 647.4,167.9 577.4,137.9" fill="none" stroke="#000000" stroke-width="1.2"/>
+<polygon points="795.4,24.0 865.4,54.0 795.4,84.0 725.4,54.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="864.0" y="263.2" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="24.0" y="263.2" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="444.0" y="28.2" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="304.0" y="263.2" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="584.0" y="263.2" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="1094.0" cy="290.2" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="233.2" cy="367.7" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="369.3" cy="95.3" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="513.2" cy="367.7" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="793.2" cy="367.7" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<text x="939.0" y="288.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">教师</text>
+<text x="939.0" y="306.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">teacher</text>
+<text x="99.0" y="288.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">课程分类</text>
+<text x="99.0" y="306.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">category</text>
+<text x="519.0" y="53.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">课程</text>
+<text x="519.0" y="71.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">course</text>
+<text x="379.0" y="288.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">课时</text>
+<text x="379.0" y="306.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">lesson</text>
+<text x="659.0" y="288.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">学生</text>
+<text x="659.0" y="306.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">student</text>
+<text x="309.0" y="177.7" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">归属</text>
+<text x="478.2" y="195.1" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">包含</text>
+<text x="647.4" y="142.9" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">选修</text>
+<text x="795.4" y="59.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">授课</text>
+<text x="1094.0" y="295.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">教师ID</text>
+<line x1="1064.0" y1="301.2" x2="1124.0" y2="301.2" stroke="#000000" stroke-width="1.0"/>
+<text x="233.2" y="372.7" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">分类ID</text>
+<line x1="203.2" y1="378.7" x2="263.2" y2="378.7" stroke="#000000" stroke-width="1.0"/>
+<text x="369.3" y="100.3" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">课程ID</text>
+<line x1="339.3" y1="106.3" x2="399.3" y2="106.3" stroke="#000000" stroke-width="1.0"/>
+<text x="513.2" y="372.7" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">课时ID</text>
+<line x1="483.2" y1="378.7" x2="543.2" y2="378.7" stroke="#000000" stroke-width="1.0"/>
+<text x="793.2" y="372.7" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">学生ID</text>
+<line x1="763.2" y1="378.7" x2="823.2" y2="378.7" stroke="#000000" stroke-width="1.0"/>
+<text x="166.1" y="240.5" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">1</text>
+<text x="451.9" y="114.9" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">n</text>
+<text x="516.5" y="120.3" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">1</text>
+<text x="416.2" y="236.3" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">n</text>
+<text x="639.7" y="239.4" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">m</text>
+<text x="594.3" y="90.8" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">n</text>
+<text x="894.2" y="250.4" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">1</text>
+<text x="623.9" y="44.7" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">n</text>
+</svg>

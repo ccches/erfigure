@@ -1,6 +1,6 @@
 # erfigure — 中文 E-R 图生成器（陈氏记号法）
 
-把「实体 + 联系」的清单，或一份 MySQL 建表脚本，一键生成**矢量 E-R 图**（SVG）：矩形 = 实体、菱形 = 联系、连线上标注基数（1 / n / m），另有属性级局部图（属性椭圆、主键带下划线）。零强制依赖。
+把「实体 + 联系」的清单，或一份 MySQL 建表脚本，一键生成**矢量 E-R 图**（SVG）：矩形 = 实体、菱形 = 联系、连线上标注基数（1 / n / m）。同一份 schema 可以出**多种图**——全局（总）E-R 图 / 基本 E-R 图 / 局部（分）E-R 图，属性深度与图的范围两个维度可自由组合。零强制依赖。
 
 Turn a table list — or a raw `CREATE TABLE` script — into a clean SVG entity-relationship diagram (Chen notation), with a router that decides how hard the layout problem is and says so out loud.
 
@@ -33,9 +33,17 @@ python scripts/erfigure.py detail examples/case2-detail/spec.json -o out/detail.
 # ④ 属性坐标不用手写：只写 [实体, 属性名, 是否主键]，引擎自己铺环排位
 python scripts/erfigure.py detail examples/case3-auto-attrs/spec.json -o out/detail.svg
 
-# ⑤ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
+# ⑤ 同一份规格换口径：全局不带属性 / 只带主键 / 全属性
+python scripts/erfigure.py detail examples/case5-views/spec.json --view global -o out/global.svg
+python scripts/erfigure.py detail examples/case5-views/spec.json --view basic  -o out/basic.svg
+
+# ⑥ 一份规格一次出全三档，外加一个「只画 student 周围」的局部图
+python scripts/erfigure.py views examples/case5-views/spec.json -d out/views
+python scripts/erfigure.py views examples/case5-views/spec.json -d out/local --focus student --depth 1
+
+# ⑦ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
 python scripts/erfigure.py route examples/case1-from-ddl/spec.json
-python scripts/erfigure.py check examples/case1-from-ddl/spec.json
+python scripts/erfigure.py check examples/case5-views/spec.json --detail --view full
 ```
 
 Windows 上有包装脚本，会自己找解释器，并顺手渲染 PNG：
@@ -89,7 +97,7 @@ SVG -> .../course-platform-er.svg | self-check OK
 | **0** | `gen_er` 直排 | 给定坐标已经过了全部硬性自检 | 可用 |
 | **1** | `+ optimize_layout` 求解器 | 直排有硬伤，求解器只挪菱形后清零 | 可用 |
 | **2** | 整体布局引擎（换范式） | 求解器救不动 | **未实现** —— 见下 |
-| **3** | 拆图 | 求解器仍救不动 → 交给 LLM 按语义切成「总体图 + 局部图」 | 可用（论文图的标准做法）|
+| **3** | 拆图 | 求解器仍救不动 → 切成「总体图 + 局部图」 | 可用 —— **已机械化**：`--view global` 出总图、`scope --focus` 取局部（见上）|
 
 **为什么不用表数选档**：实测锁死 n=25 / m=28，只变边怎么分布：
 
@@ -182,18 +190,57 @@ python scripts/attr_layout_bench.py --ents 8 --attrs 12 --gap 620   # 间距一�
 
 顺带一句实话：一个实体挂 12 个椭圆，图本身已经不好看了 —— 教材到这一步也是改用「属性列表 + 数据字典」。
 
-## 四个参考案例（可直接复现）
+## 同一份 schema，多种图（深度 × 范围）
 
-| | 案例一 | 案例二 | 案例三 | 案例四 |
-|---|---|---|---|---|
-| 输入 | `examples/case1-from-ddl/schema.sql` + `config.json` | `examples/case2-detail/spec.json` | `examples/case3-auto-attrs/spec.json` | `examples/case4-global-pk/spec.json` |
-| 内容 | 在线课程平台：6 张表 → 5 实体 + 4 联系（含 1 个 m:n） | 学生 ─选修─ 课程 的属性级局部图，坐标手写 | 同域 3 实体 + 2 联系 + 13 属性，**属性坐标全部留空** | 全局结构（5 实体 + 4 联系）上只挂**主键**属性，坐标留空 |
-| 产出尺寸 | 1150×545 | 1100×900 | 1057×758 | 1178×412 |
-| 自检 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+教材里的 E-R 图不止一种，差别不在「谁能画」，而在**属性画到多深、图圈住多大**。这两件事本工具都做成了开关，而且互相正交：
 
-案例四对应教材里的**基本 E-R 图**：全局图按惯例不画属性（属性下沉到分 E-R 图和数据字典），若要在一张图上同时保留实体、联系与属性，通行折中是**只保留主键**。这张图是该折中做法的可执行样例 —— 5 个实体各挂 1 个主键椭圆，坐标全部留空交给 `layout_attrs`，四项自检仍为 0。
+| 轴 | 开关 | 取值 |
+|---|---|---|
+| **深度**（属性画到多深） | `--view` | `global` 0 属性 / `basic` 只留主键 / `full` 全部属性 |
+| **范围**（图圈住多大） | `--focus` + `--depth` | 整库，或某个实体往外 0 / 1 / 2 跳 |
 
-四个案例的 `output/` 都存了**预期产出的 SVG + PNG**，可以直接打开对标。复现校验：跑 `python tests/run_tests.py`，它会重新生成并逐字节比对。
+于是常见的三种图就是同一套机制的两个取值：
+
+| 教材叫法 | 怎么出 |
+|---|---|
+| 全局（总）E-R 图 | `--view global`（0 属性，只讲有哪些事物、怎么关联） |
+| 基本 E-R 图 | `--view basic`（骨架 + 主键，主键带下划线） |
+| 局部（分）E-R 图 | `--focus <实体> --view full`（某个实体周围的字段全展开） |
+
+一条命令出全三档（同一套骨架坐标，出图后可以直接叠着对照）：
+
+```bash
+python scripts/erfigure.py views examples/case5-views/spec.json -d out/views
+# out/views/course-platform-global.svg  ← 0 属性
+# out/views/course-platform-basic.svg   ← 只剩主键
+# out/views/course-platform-full.svg    ← 全部属性
+```
+
+要「局部」就加中心实体。`--depth` 按**实体到实体**算跳数（0 = 只有它自己，1 = 直接相连，2 = 再外一圈）：
+
+```bash
+python scripts/erfigure.py scope examples/case5-views/spec.json \
+  --focus student --depth 1 -o out/local-student.json --view full
+```
+
+`scope` 不只是出图，还能把子图规格落盘 —— 想手工微调就改那份 JSON 再重跑。
+
+**这是「大 schema 排不动」的出口。** 路由规则的档 3 是「拆图」，此前工具只能*建议*拆，现在 `scope` 把这一步机械化了：整库出总图（`global`），挑密度高的实体各自出一张局部详图（`focus` + `full`），合起来就是论文里那套「总图 + 若干分图」。
+
+## 五个参考案例（可直接复现）
+
+| | 案例一 | 案例二 | 案例三 | 案例四 | 案例五 |
+|---|---|---|---|---|---|
+| 输入 | `examples/case1-from-ddl/schema.sql` + `config.json` | `examples/case2-detail/spec.json` | `examples/case3-auto-attrs/spec.json` | `examples/case4-global-pk/spec.json` | `examples/case5-views/spec.json` |
+| 内容 | 在线课程平台：6 张表 → 5 实体 + 4 联系（含 1 个 m:n） | 学生 ─选修─ 课程 的属性级局部图，坐标手写 | 同域 3 实体 + 2 联系 + 13 属性，**属性坐标全部留空** | 全局结构（5 实体 + 4 联系）上只挂**主键**属性，坐标留空 | 同源四张图：全局 / 基本 / 全属性 / 局部（focus=student depth=1） |
+| 产出尺寸 | 1150×545 | 1100×900 | 1057×758 | 1178×412 | 1150×545 · 1178×412 · 1294×478 · 478×337 |
+| 自检 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+
+案例四对应教材里的**基本 E-R 图**：全局图按惯例不画属性（属性下沉到分 E-R 图和数据字典），若要在一张图上同时保留实体、联系与属性，通行折中是**只保留主键**。
+
+案例五则把「同一份 schema → 多张图」整条链跑通：`spec.json` 由 case1 的建表脚本 `--detail` 派生（列 → 属性椭圆，主键带下划线、外键不画、m:n 中间表的其余列挂到菱形上），再按不同 `--view` / `--focus` 出四张图。想核对那张局部图的来路：`spec.json` 是源（5 实体 / 4 联系 / 11 属性），`local-student.json` 是从它切出的子图（2 实体 / 1 联系 / 5 属性）。
+
+五个案例的 `output/` 都存了**预期产出的 SVG + PNG**，可以直接打开对标。复现校验：跑 `python tests/run_tests.py`，它会重新生成并逐字节比对。
 
 ## 四项自检
 
@@ -214,11 +261,13 @@ python scripts/attr_layout_bench.py --ents 8 --attrs 12 --gap 620   # 间距一�
 
 | 子命令 | 作用 |
 |---|---|
-| `gen <spec.json> [-o out.svg] [--quiet]` | 规格 → 总图 |
-| `detail <spec.json> [-o out.svg] [--quiet]` | 规格 → 局部图（属性椭圆） |
-| `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（+ 可选出图） |
+| `gen <spec.json> [-o out.svg] [--quiet]` | 规格 → 总图（`entities` / `relations` 格式） |
+| `detail <spec.json> [-o out.svg] [--quiet] [--view global\|basic\|full] [--auto-layout]` | 规格 → 局部图 / 基本图 / 总图（`nodes` / `attrs` 格式） |
+| `views <spec.json> -d DIR [--views global,basic,full] [--stem S] [--focus F] [--depth N]` | 一份规格 → 多档视图各出一张（可先取局部） |
+| `scope <spec.json> --focus F [-o local.json] [--depth N] [--view V] [--svg out.svg]` | 以某实体为中心切出局部子图并重新布局 |
+| `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--detail] [--views DIR] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（`--detail` 直接出局部图规格；+ 可选出图 / 多档视图） |
 | `route <spec.json>` | 打印档位结论、证据、最可能的原因 |
-| `check <spec.json> [--detail]` | 只跑四项自检，不落盘（适合 CI） |
+| `check <spec.json> [--detail] [--view V]` | 只跑四项自检，不落盘（适合 CI） |
 
 底层脚本也都能单独跑（`--help` 查看）。
 
@@ -236,14 +285,15 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 48 项校验
+python tests/run_tests.py            # 75 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
 覆盖：确定性（同输入两次字节一致）、产物与已提交版本逐字节一致、四项自检全 0、
 导入器通用性夹具（显式外键 / 复合主键中间表 / 注释转义单引号）、路由分档、
 反向测试（故意重叠必须被检出并非 0 退出）、自动属性布局（确实重排了坐标、可复现、
-6×6 规模不退化）、CLI 可用性。
+6×6 规模不退化）、**多档视图与局部取图**（三档各自的属性数 / 尺寸 / 自检、局部深度单调、
+两轴叠加）、CLI 可用性。
 
 ## 复现实测数据
 
@@ -262,7 +312,7 @@ README 里的每张表都能用 `scripts/` 下的脚本重跑出来（都是确�
 ## 已知限制
 
 1. **档 2 未实现**（见上）。大 schema 请用档 3 拆图。
-2. **总体图不含属性**，这是论文的标准做法；属性见局部图（`detail`），局部图的属性坐标可以留空、交给自动排位（见上）。
+2. **属性深度要先定档**：全局（总）E-R 图按惯例不画属性（论文的标准做法），基本 E-R 图只留主键，详图才展开全部字段 —— 用 `--view` 切，别在一张图上既要「全局」又要「全属性」。详图的属性坐标可以留空、交给自动排位（见上）。
 3. **字宽是估算的。** 实体框按「汉字约 0.53em」定宽，换非等宽 CJK 字体时估宽可能偏小。
 4. **表注释若是坏字节无法还原。** 判据：含 `?` 且含非 ASCII。工具只检测并告警，
    不做猜测式还原 —— 猜出来的中文比明说「不可读」更危险。中文名请在 config 里补。

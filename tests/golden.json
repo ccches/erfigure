@@ -1,7 +1,6 @@
 {
   "_note": "回归基线：run_tests.py 会用仓库里的输入重新生成，并逐字节比对这里的 sha256。改了生成器或示例输入后，如果新结果是有意为之，就更新本文件 —— 否则它就是「意外改动了产物」的警报。",
   "_howto": "python tests/run_tests.py             # 校验   |   --write 重写本文件（仅在确认改动是有意的时候）",
-
   "artifacts": {
     "examples/case1-from-ddl/spec.json": {
       "sha256": "d08ed4dee11ab9cb9bda304007823e8eeb199493e781680abf5ef1f6f8b86cb8",
@@ -26,33 +25,112 @@
     "examples/case3-auto-attrs/output/course-platform-detail-er.svg": {
       "sha256": "cd81c270689388d4e8c167fd07fef5a621fc1ad4ccd8b8d036e56621b1f6ab33",
       "what": "case3 由自动布局出的局部图（3 实体 / 13 属性 / 1057x758，四项自检全 0）"
+    },
+    "examples/case5-views/spec.json": {
+      "sha256": "ff9f1e36f742a54ace5964d1e5cf373c874741a210ecfdbc4e60333141713953",
+      "what": "case5：由 case1 的 schema.sql 生成的「局部图规格」（5 实体 / 4 联系 / 11 属性，坐标留空）"
+    },
+    "examples/case5-views/local-student.json": {
+      "sha256": "c26f603bca8dfe451a9a1430c7344a586cd5c63a45084b8ab9acf758c5c17d9a",
+      "what": "case5：以 student 为中心、depth=1 切出的局部子图规格（2 实体 / 1 联系 / 5 属性）"
+    },
+    "examples/case5-views/output/course-platform-global.svg": {
+      "sha256": "d1c8db06ee7268259b52d1bd008866d5e2b960eff62805339ca687d6dc584871",
+      "what": "case5 视图一 · 全局（总）E-R 图：0 属性，1150x545"
+    },
+    "examples/case5-views/output/course-platform-basic.svg": {
+      "sha256": "b5b45617a8ce62657ef4d216da1e97d9007ca1cb57ef675589c4bbcc64e022de",
+      "what": "case5 视图二 · 基本 E-R 图：只剩主键，1178x412"
+    },
+    "examples/case5-views/output/course-platform-full.svg": {
+      "sha256": "5e484bcbdb911402229c08a7144eaa3a09675106750d64f6e4f8ae2932d41e8f",
+      "what": "case5 视图三 · 全属性详图：11 属性，1294x478"
+    },
+    "examples/case5-views/output/course-platform-local-student.svg": {
+      "sha256": "3b1957d3e3b28e55489fca96836952353e457f2c5cb58b1a851c8f988c7f59d0",
+      "what": "case5 视图四 · 局部详图（focus=student depth=1）：2 实体，478x337"
     }
   },
-
   "self_checks": {
-    "examples/case1-from-ddl/spec.json": {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0},
-    "examples/case2-detail/spec.json":   {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0},
-    "examples/case3-auto-attrs/spec.json": {"rect_out": 0, "box_overlap": 0, "line_cross": 0, "line_thru": 0}
+    "examples/case1-from-ddl/spec.json": {
+      "rect_out": 0,
+      "box_overlap": 0,
+      "line_cross": 0,
+      "line_thru": 0
+    },
+    "examples/case2-detail/spec.json": {
+      "rect_out": 0,
+      "box_overlap": 0,
+      "line_cross": 0,
+      "line_thru": 0
+    },
+    "examples/case3-auto-attrs/spec.json": {
+      "rect_out": 0,
+      "box_overlap": 0,
+      "line_cross": 0,
+      "line_thru": 0
+    },
+    "examples/case5-views/spec.json": {
+      "rect_out": 0,
+      "box_overlap": 0,
+      "line_cross": 0,
+      "line_thru": 0
+    },
+    "examples/case5-views/local-student.json": {
+      "rect_out": 0,
+      "box_overlap": 0,
+      "line_cross": 0,
+      "line_thru": 0
+    }
   },
-
   "ddl_importer": {
     "_fixture": "tests/fixtures/generality-test.sql",
     "_what": "合成 schema，专守三个曾经真实发生过的解析 bug：①显式 FOREIGN KEY（含非约定列名 head）②复合主键中间表判 m:n ③注释里转义单引号",
-    "entities": ["teacher", "class", "student"],
-    "join_tables": ["teacher_class"],
+    "entities": [
+      "teacher",
+      "class",
+      "student"
+    ],
+    "join_tables": [
+      "teacher_class"
+    ],
     "relations": [
-      ["teacher", "class", "1", "n"],
-      ["teacher", "class", "1", "n"],
-      ["class", "student", "1", "n"],
-      ["teacher", "class", "m", "n"]
+      [
+        "teacher",
+        "class",
+        "1",
+        "n"
+      ],
+      [
+        "teacher",
+        "class",
+        "1",
+        "n"
+      ],
+      [
+        "class",
+        "student",
+        "1",
+        "n"
+      ],
+      [
+        "teacher",
+        "class",
+        "m",
+        "n"
+      ]
     ]
   },
-
   "router": {
-    "examples/case1-from-ddl/spec.json": {"passed": true, "tier": 0},
-    "tests/fixtures/hub-25tables.json":  {"passed": false, "tier": 3}
+    "examples/case1-from-ddl/spec.json": {
+      "passed": true,
+      "tier": 0
+    },
+    "tests/fixtures/hub-25tables.json": {
+      "passed": false,
+      "tier": 3
+    }
   },
-
   "attr_layout": {
     "_what": "自动属性布局：attrs 坐标留空时由 layout_attrs 排位，四项自检必须全 0",
     "_case": "examples/case3-auto-attrs/spec.json",

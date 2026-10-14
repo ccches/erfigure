@@ -1,0 +1,330 @@
+{
+ "nodes": {
+  "teacher": {
+   "kind": "rect",
+   "label": "教师",
+   "sub": "teacher",
+   "cx": 995.0,
+   "cy": 390.0
+  },
+  "category": {
+   "kind": "rect",
+   "label": "课程分类",
+   "sub": "category",
+   "cx": 155.0,
+   "cy": 390.0
+  },
+  "course": {
+   "kind": "rect",
+   "label": "课程",
+   "sub": "course",
+   "cx": 575.0,
+   "cy": 155.0
+  },
+  "lesson": {
+   "kind": "rect",
+   "label": "课时",
+   "sub": "lesson",
+   "cx": 435.0,
+   "cy": 390.0
+  },
+  "student": {
+   "kind": "rect",
+   "label": "学生",
+   "sub": "student",
+   "cx": 715.0,
+   "cy": 390.0
+  },
+  "rel0": {
+   "kind": "diamond",
+   "label": "归属",
+   "cx": 365.0,
+   "cy": 272.5
+  },
+  "rel1": {
+   "kind": "diamond",
+   "label": "包含",
+   "cx": 534.2,
+   "cy": 289.9
+  },
+  "rel2": {
+   "kind": "diamond",
+   "label": "选修",
+   "cx": 703.4,
+   "cy": 237.7
+  },
+  "rel3": {
+   "kind": "diamond",
+   "label": "授课",
+   "cx": 851.4,
+   "cy": 153.8
+  }
+ },
+ "attrs": [
+  [
+   "teacher",
+   "教师ID",
+   true
+  ],
+  [
+   "teacher",
+   "姓名",
+   false
+  ],
+  [
+   "category",
+   "分类ID",
+   true
+  ],
+  [
+   "category",
+   "分类名称",
+   false
+  ],
+  [
+   "course",
+   "课程ID",
+   true
+  ],
+  [
+   "course",
+   "课程名称",
+   false
+  ],
+  [
+   "lesson",
+   "课时ID",
+   true
+  ],
+  [
+   "lesson",
+   "课时标题",
+   false
+  ],
+  [
+   "student",
+   "学生ID",
+   true
+  ],
+  [
+   "student",
+   "姓名",
+   false
+  ],
+  [
+   "rel2",
+   "选课时间",
+   false
+  ]
+ ],
+ "relations": [
+  [
+   "rel0",
+   "category",
+   "course",
+   "1",
+   "n"
+  ],
+  [
+   "rel1",
+   "course",
+   "lesson",
+   "1",
+   "n"
+  ],
+  [
+   "rel2",
+   "student",
+   "course",
+   "m",
+   "n"
+  ],
+  [
+   "rel3",
+   "teacher",
+   "course",
+   "1",
+   "n"
+  ]
+ ],
+ "W": 1150.0,
+ "H": 545.0,
+ "_meta": {
+  "tables_parsed": [
+   {
+    "name": "teacher",
+    "comment": "教师",
+    "comment_raw": "教师",
+    "comment_broken": false,
+    "pk": [
+     "id"
+    ],
+    "columns": 2,
+    "is_join": false,
+    "join_why": ""
+   },
+   {
+    "name": "category",
+    "comment": "课程分类",
+    "comment_raw": "课程分类",
+    "comment_broken": false,
+    "pk": [
+     "id"
+    ],
+    "columns": 2,
+    "is_join": false,
+    "join_why": ""
+   },
+   {
+    "name": "course",
+    "comment": "课程",
+    "comment_raw": "课程",
+    "comment_broken": false,
+    "pk": [
+     "id"
+    ],
+    "columns": 4,
+    "is_join": false,
+    "join_why": ""
+   },
+   {
+    "name": "lesson",
+    "comment": "课时",
+    "comment_raw": "课时",
+    "comment_broken": false,
+    "pk": [
+     "id"
+    ],
+    "columns": 3,
+    "is_join": false,
+    "join_why": ""
+   },
+   {
+    "name": "student",
+    "comment": "学生",
+    "comment_raw": "学生",
+    "comment_broken": false,
+    "pk": [
+     "id"
+    ],
+    "columns": 2,
+    "is_join": false,
+    "join_why": ""
+   },
+   {
+    "name": "enrollment",
+    "comment": "",
+    "comment_raw": "",
+    "comment_broken": false,
+    "pk": [
+     "student_id",
+     "course_id"
+    ],
+    "columns": 3,
+    "is_join": true,
+    "join_why": "两外键 + 复合主键(course_id,student_id)"
+   }
+  ],
+  "labels": {
+   "entities": {
+    "teacher": {
+     "label": "教师",
+     "source": "comment"
+    },
+    "category": {
+     "label": "课程分类",
+     "source": "comment"
+    },
+    "course": {
+     "label": "课程",
+     "source": "comment"
+    },
+    "lesson": {
+     "label": "课时",
+     "source": "comment"
+    },
+    "student": {
+     "label": "学生",
+     "source": "comment"
+    }
+   },
+   "relations": {
+    "course.teacher_id": {
+     "label": "授课",
+     "source": "config"
+    },
+    "course.category_id": {
+     "label": "归属",
+     "source": "config"
+    },
+    "lesson.course_id": {
+     "label": "包含",
+     "source": "config"
+    },
+    "中间表 enrollment": {
+     "label": "选修",
+     "source": "config"
+    }
+   }
+  },
+  "inferred_fks": [
+   {
+    "key": "course.teacher_id",
+    "ref": "teacher",
+    "method": "declared"
+   },
+   {
+    "key": "course.category_id",
+    "ref": "category",
+    "method": "declared"
+   },
+   {
+    "key": "lesson.course_id",
+    "ref": "course",
+    "method": "declared"
+   }
+  ],
+  "excluded_fks": [],
+  "unresolved_id_columns": [],
+  "join_tables": [
+   {
+    "table": "enrollment",
+    "why": "两外键 + 复合主键(course_id,student_id)",
+    "refs": [
+     "student",
+     "course"
+    ]
+   }
+  ],
+  "broken_comments": [],
+  "dropped_relations": [],
+  "diamonds_fallback_to_midpoint": 0,
+  "self_check": {
+   "rect_out": 0,
+   "box_overlap": 0,
+   "line_cross": 0,
+   "line_thru": 0
+  },
+  "route": {
+   "tier": 0,
+   "engine": "gen_er",
+   "passed": true,
+   "action": "直接用给定坐标出图（gen_er.build）",
+   "reason": "给定坐标已经通过全部硬性自检，无需求解器"
+  },
+  "detail": {
+   "attrs_total": 11,
+   "attrs_key": 5,
+   "entities": 5,
+   "relations": 4,
+   "auto_placed": 11,
+   "auto_failed": 0,
+   "self_check": {
+    "rect_out": 0,
+    "box_overlap": 0,
+    "line_cross": 0,
+    "line_thru": 0
+   }
+  }
+ }
+}

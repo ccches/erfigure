@@ -2,6 +2,39 @@
 
 本项目的所有重要变更都记在这里。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.3.0] - 2026-10-14
+
+同一份 schema 可出多种图 —— 属性**深度**（`--view`）与图**范围**（`--focus`）两轴正交。
+
+### Added
+
+- `--view {global,basic,full}`（`erfigure detail` / `gen_er_detail.py`）：一份规格切三种口径，
+  对应教材里那三种 E-R 图 —— 范围由规格决定，档位只决定属性画到多深。
+  - `global` 0 属性 → 全局（总）E-R 图
+  - `basic` 只剩主键 → 基本 E-R 图
+  - `full` 全部属性 → 局部（详）E-R 图（默认，与旧行为一致）
+- `erfigure views <spec> -d DIR [--views global,basic,full] [--focus F] [--depth N]`：
+  一份规格 → 多档视图各出一张，三者共用同一套骨架坐标，出图后可叠着对照。
+- `erfigure scope <spec> --focus <实体> [--depth N] -o local.json [--view V]` 与
+  `scripts/scope.py`：以某实体为中心切出邻居子图并重新布局。`--depth` 按**实体到实体**算跳数
+  （0 = 只有它自己，1 = 直接相连，2 = 再外一圈），菱形只在两端实体都留下时才保留 ——
+  否则会留下一堆悬空菱形、坐标回落把画布撑虚。这是路由规则「档 3 拆图」的**机械化**实现：
+  此前工具只会*建议*拆图，现在能直接把局部图切出来。
+- `erfigure from-ddl --detail`：直接产出**局部图规格**（`nodes` + `attrs` + `relations`）——
+  列 → 属性椭圆，主键带下划线、外键不画（已由联系表达）、m:n 中间表的其余列挂到联系菱形上。
+  配上 `--view` 就能从一份建表脚本出全三档。`--views DIR` 则一步到底。
+- `examples/case5-views/`：由 case1 的 `schema.sql` 生成的同源四张图 —— 全局（1150×545）、
+  基本（1178×412）、全属性（1294×478）、局部（focus=student depth=1，478×337），
+  四项自检全部 0 / 0 / 0 / 0，另附 `local-student.json` 供复现。
+- 回归测试 52 → **75 项**：`t_views` 一组（规格一致、三档各自的属性数 / 尺寸 / 自检、
+  与已提交产物字节一致、局部深度单调 0→(1,0) 1→(2,1) 2→(5,4)、两轴叠加可用）。
+
+### Changed
+
+- 统一 CLI 版本号 0.1.0 → **0.3.0**（补齐 0.2.x 未同步的版本号），子命令由 5 个增至 7 个。
+- `gen_er_detail.py` 模块定位重述为「通用引擎」：既能画 0 属性的全局图，也能画全属性详图；
+  历史名字保留不改（默认档位仍是 `full`，旧调用行为不变，case1~case4 产物字节零变化）。
+
 ## [0.2.1] - 2026-10-14
 
 全局结构上只挂主键属性 —— 教材里的「基本 E-R 图」。

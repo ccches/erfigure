@@ -1,0 +1,72 @@
+{
+ "nodes": {
+  "course": {
+   "kind": "rect",
+   "label": "课程",
+   "sub": "course",
+   "cx": 165.0,
+   "cy": 117.0
+  },
+  "student": {
+   "kind": "rect",
+   "label": "学生",
+   "sub": "student",
+   "cx": 165.0,
+   "cy": 352.0
+  },
+  "rel2": {
+   "kind": "diamond",
+   "label": "选修",
+   "cx": 165.0,
+   "cy": 234.5
+  }
+ },
+ "attrs": [
+  [
+   "course",
+   "课程ID",
+   null,
+   null,
+   true
+  ],
+  [
+   "course",
+   "课程名称",
+   null,
+   null,
+   false
+  ],
+  [
+   "student",
+   "学生ID",
+   null,
+   null,
+   true
+  ],
+  [
+   "student",
+   "姓名",
+   null,
+   null,
+   false
+  ],
+  [
+   "rel2",
+   "选课时间",
+   null,
+   null,
+   false
+  ]
+ ],
+ "relations": [
+  [
+   "rel2",
+   "student",
+   "course",
+   "m",
+   "n"
+  ]
+ ],
+ "W": 330,
+ "H": 469
+}

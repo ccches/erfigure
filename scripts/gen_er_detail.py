@@ -1,15 +1,22 @@
 # -*- coding: utf-8 -*-
-"""局部 E-R 图 —— 完整陈氏（Chen）记号法，含属性椭圆
+"""E-R 图通用引擎 —— 完整陈氏（Chen）记号法，矩形 / 菱形 / 属性椭圆
+（本模块是通用引擎：既能画「全局不带属性」的总图，也能画带全部属性的详图。
+  默认走局部图口径，所以历史名字叫 gen_er_detail；档位由 --view 切换。）
 
-演示三个要点：
+三个要点：
   1. 实体的属性用椭圆挂在实体上，主键属性加下划线
   2. 联系自己也可以有属性（菱形挂椭圆），对应 m:n 中间表里除两个外键之外的列
   3. m:n 的基数标 m / n，1:n 的基数标 1 / n
 
+三种视图档位（--view，同一份规格即可切换；范围由规格决定，档位只决定属性深度）：
+    global  0 属性    全局（总）E-R 图
+    basic   只剩主键   基本 E-R 图
+    full    全部属性   局部（详）E-R 图   ← 默认
+
 规格驱动：图形内容由 spec 描述（节点 / 属性 / 联系），不再写死在绘制逻辑里。
   python gen_er_detail.py                      # 用内置示例规格（学生 ─选修─ 课程）
   python gen_er_detail.py --spec x.json        # 用外部规格
-  python gen_er_detail.py --spec x.json -o y.svg
+  python gen_er_detail.py --spec x.json --view global -o y.svg
 
 纯 Python 标准库，输出矢量 SVG。
 """
@@ -95,6 +102,35 @@ def load_spec(path=None):
     }
     if raw.get('auto_attrs'):
         spec['auto_attrs'] = True
+    return spec
+
+
+# ---------------------------------------------------------------- 视图档位
+# 同一份规格可以出三种图 —— 差别只在「属性画到多深」。图的范围（整库 / 局部）
+# 由规格里的节点决定，档位不改变范围，只改变属性这一层。
+
+VIEW_MODES = ('global', 'basic', 'full')
+
+
+def apply_view(spec, view):
+    """按「视图档位」裁剪属性，对应教材里的三种 E-R 图：
+
+      global  0 属性    → 全局（总）E-R 图：只讲有哪些事物、怎么关联
+      basic   只剩主键  → 基本 E-R 图：骨架 + 主键（主键带下划线）
+      full    全部属性  → 局部（详）E-R 图：把字段全展开
+
+    只是把 spec['attrs'] 过滤一遍，不改节点、不碰坐标 —— 所以三种图共用
+    同一套骨架，出图后可以直接叠在一起对照。
+    """
+    if view not in VIEW_MODES:
+        raise ValueError('未知视图档位 %r，可选 %s' % (view, '/'.join(VIEW_MODES)))
+    attrs = [norm_attr(a) for a in spec['attrs']]
+    if view == 'global':
+        attrs = []
+    elif view == 'basic':
+        attrs = [a for a in attrs if a[4]]        # a[4] = 是否主键
+    spec['attrs'] = [tuple(a) for a in attrs]
+    spec['view'] = view
     return spec
 
 
@@ -527,6 +563,9 @@ def main(argv=None):
     ap.add_argument('--quiet', action='store_true', help='只打印自检行')
     ap.add_argument('--auto-layout', action='store_true',
                     help='忽略规格里给的属性坐标，全部自动排位')
+    ap.add_argument('--view', choices=VIEW_MODES, default='full',
+                    help='属性档位：global=总图(0属性) / basic=基本图(仅主键) / '
+                         'full=详图(全部属性)；默认 full')
     # 兼容旧用法：第一个位置参数当输出路径
     ap.add_argument('out_pos', nargs='?', help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
@@ -534,6 +573,7 @@ def main(argv=None):
     out = args.out or args.out_pos or os.path.join(
         here, '..', 'output', 'detail-er.svg')
     spec = load_spec(args.spec)
+    apply_view(spec, args.view)
     if args.auto_layout:
         spec['auto_attrs'] = True
     placed, failed = layout_attrs(spec)
@@ -544,8 +584,9 @@ def main(argv=None):
         f.write(svg)
 
     if not args.quiet:
-        print('entities=%d  relations=%d  attrs=%d%s'
-              % (sum(1 for n in spec['nodes'].values() if n['kind'] == 'rect'),
+        print('view=%s  entities=%d  relations=%d  attrs=%d%s'
+              % (args.view,
+                 sum(1 for n in spec['nodes'].values() if n['kind'] == 'rect'),
                  len(spec['relations']), len(spec['attrs']),
                  ('  [auto-layout: 放置 %d / 失败 %d]' % (placed, failed))
                  if (placed or failed) else ''))

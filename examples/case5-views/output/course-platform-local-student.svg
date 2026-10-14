@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="478" height="337" viewBox="0 0 478 337">
+<rect width="478" height="337" fill="#ffffff"/>
+<line x1="239.0" y1="259.0" x2="239.0" y2="198.5" stroke="#000000" stroke-width="1.2"/>
+<line x1="239.0" y1="138.5" x2="239.0" y2="78.0" stroke="#000000" stroke-width="1.2"/>
+<line x1="314.0" y1="51.0" x2="334.0" y2="51.0" stroke="#000000" stroke-width="1.2"/>
+<line x1="164.0" y1="51.0" x2="144.0" y2="51.0" stroke="#000000" stroke-width="1.2"/>
+<line x1="314.0" y1="286.0" x2="334.0" y2="286.0" stroke="#000000" stroke-width="1.2"/>
+<line x1="164.0" y1="286.0" x2="144.0" y2="286.0" stroke="#000000" stroke-width="1.2"/>
+<line x1="309.0" y1="168.5" x2="334.0" y2="168.5" stroke="#000000" stroke-width="1.2"/>
+<polygon points="239.0,138.5 309.0,168.5 239.0,198.5 169.0,168.5" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="164.0" y="24.0" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<rect x="164.0" y="259.0" width="150" height="54" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="394.0" cy="51.0" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="84.0" cy="51.0" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="394.0" cy="286.0" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="84.0" cy="286.0" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<ellipse cx="394.0" cy="168.5" rx="60.0" ry="20.0" fill="none" stroke="#000000" stroke-width="1.2"/>
+<text x="239.0" y="49.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">课程</text>
+<text x="239.0" y="67.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">course</text>
+<text x="239.0" y="284.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="17" fill="#000000">学生</text>
+<text x="239.0" y="302.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="10" fill="#666666">student</text>
+<text x="239.0" y="173.5" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">选修</text>
+<text x="394.0" y="56.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">课程ID</text>
+<line x1="364.0" y1="62.0" x2="424.0" y2="62.0" stroke="#000000" stroke-width="1.0"/>
+<text x="84.0" y="56.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">课程名称</text>
+<text x="394.0" y="291.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">学生ID</text>
+<line x1="364.0" y1="297.0" x2="424.0" y2="297.0" stroke="#000000" stroke-width="1.0"/>
+<text x="84.0" y="291.0" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">姓名</text>
+<text x="394.0" y="173.5" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="15" fill="#000000">选课时间</text>
+<text x="224.0" y="236.2" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">m</text>
+<text x="254.0" y="110.8" font-family="SimSun, 宋体, serif" text-anchor="middle" font-size="16" fill="#000000">n</text>
+</svg>
