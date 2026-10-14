@@ -275,6 +275,25 @@ def t_attr_layout(golden, tmp):
     check('6 实体 x 6 属性 全 0（规模能力不退化）',
           all(v == 0 for v in got3.values()), str(got3))
 
+    # case4：全局结构（5 实体 / 4 联系）上只挂主键属性 —— 即教材里的「基本 E-R 图」。
+    # 属性坐标留空，全部交给 layout_attrs；用来验证自动布局能扛住「实体 + 菱形 + 属性」
+    # 三者在同一张图上共存的密集场景（比对 case3 只有两个节点）。
+    case4 = os.path.join(ROOT, 'examples', 'case4-global-pk')
+    s4p = os.path.join(case4, 'spec.json')
+    s4 = D.load_spec(s4p)
+    p4, f4 = D.layout_attrs(s4)
+    check('case4 主键属性全部放下（放置 %d / 失败 %d）' % (p4, f4), (p4, f4) == (5, 0),
+          '期望 5/0')
+    _s4, chk4 = D.build(s4)
+    got4 = {k: chk4[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}
+    check('case4 全局+主键 四项自检全 0', all(v == 0 for v in got4.values()), str(got4))
+    out4 = os.path.join(tmp, 'c4.svg')
+    rc, log = run_cli(['detail', s4p, '-o', out4, '--quiet'])
+    check('erfigure detail 生成全局+主键图成功', rc == 0, log.strip()[-200:])
+    committed4 = os.path.join(case4, 'output', 'course-platform-global-pk-er.svg')
+    check('case4 图与已提交版本一致', sha256(out4) == sha256(committed4),
+          '%s != %s' % (sha256(out4)[:12], sha256(committed4)[:12]))
+
 
 def t_cli(tmp):
     print('\n[7/7] CLI 可用性')

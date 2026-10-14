@@ -31,9 +31,10 @@ erfigure/
 ├─ examples/
 │  ├─ case1-from-ddl/          6 张表 → 5 实体 + 4 联系（含 m:n）→ 总图
 │  ├─ case2-detail/            学生 ─选修─ 课程 的属性级局部图（坐标手写）
-│  └─ case3-auto-attrs/        同域 13 个属性，坐标全留空 → 自动排位
+│  ├─ case3-auto-attrs/        同域 13 个属性，坐标全留空 → 自动排位
+│  └─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
 └─ tests/
-   ├─ run_tests.py             48 项回归
+   ├─ run_tests.py             52 项回归
    ├─ golden.json              产物哈希基线
    └─ fixtures/                通用性夹具 + 枢纽拓扑规格
 ```

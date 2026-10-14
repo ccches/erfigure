@@ -1,0 +1,29 @@
+{
+  "W": 1150,
+  "H": 545,
+  "nodes": {
+    "teacher":  {"kind": "rect", "label": "教师",     "sub": "teacher",  "cx": 995,   "cy": 390},
+    "category": {"kind": "rect", "label": "课程分类", "sub": "category", "cx": 155,   "cy": 390},
+    "course":   {"kind": "rect", "label": "课程",     "sub": "course",   "cx": 575,   "cy": 155},
+    "lesson":   {"kind": "rect", "label": "课时",     "sub": "lesson",   "cx": 435,   "cy": 390},
+    "student":  {"kind": "rect", "label": "学生",     "sub": "student",  "cx": 715,   "cy": 390},
+
+    "r_own":    {"kind": "diamond", "label": "归属", "cx": 365.0, "cy": 272.5},
+    "r_has":    {"kind": "diamond", "label": "包含", "cx": 534.2094524928978, "cy": 289.9013759532157},
+    "r_sel":    {"kind": "diamond", "label": "选修", "cx": 703.4189049857954, "cy": 237.6972480935687},
+    "r_teach":  {"kind": "diamond", "label": "授课", "cx": 851.40702958258,   "cy": 153.8150960651762}
+  },
+  "attrs": [
+    ["category", "分类编号", true],
+    ["course",   "课程编号", true],
+    ["lesson",   "课时编号", true],
+    ["student",  "学号",     true],
+    ["teacher",  "工号",     true]
+  ],
+  "relations": [
+    ["r_own",   "category", "course", "1", "n"],
+    ["r_has",   "course",   "lesson", "1", "n"],
+    ["r_sel",   "student",  "course", "m", "n"],
+    ["r_teach", "teacher",  "course", "1", "n"]
+  ]
+}
