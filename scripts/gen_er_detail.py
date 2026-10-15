@@ -262,7 +262,9 @@ def build(spec=None):
             else diamond_box(n['cx'], n['cy'], DW, DH)
         boxes.append((nid, poly))
     for owner, name, cx, cy, key in ATTRS:
-        boxes.append(('attr:' + name, ellipse_box(cx, cy, AW, AH)))
+        # 键带宿主 —— 不同实体下可以有同名属性（学生.姓名 / 教师.姓名），
+        # 只按属性名当键会让两者的报错信息混在一起，分不清是哪一个
+        boxes.append(('attr:%s.%s' % (owner, name), ellipse_box(cx, cy, AW, AH)))
 
     # ---------------- 自检 ----------------
     out_of = [(b[0], x, y) for b in boxes for x, y in b[1] if x < 0 or y < 0 or x > W or y > H]

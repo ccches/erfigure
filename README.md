@@ -44,6 +44,9 @@ python scripts/erfigure.py views examples/case5-views/spec.json -d out/local --f
 # ⑦ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
 python scripts/erfigure.py route examples/case1-from-ddl/spec.json
 python scripts/erfigure.py check examples/case5-views/spec.json --detail --view full
+
+# ⑧ 打开拖拽编辑器：引擎算完坐标后，在浏览器里拖着微调（单文件、离线、双击即用）
+python scripts/erfigure.py web examples/case5-views/spec.json -o out/editor.html
 ```
 
 Windows 上有包装脚本，会自己找解释器，并顺手渲染 PNG：
@@ -190,6 +193,59 @@ python scripts/attr_layout_bench.py --ents 8 --attrs 12 --gap 620   # 间距一�
 
 顺带一句实话：一个实体挂 12 个椭圆，图本身已经不好看了 —— 教材到这一步也是改用「属性列表 + 数据字典」。
 
+## 拖拽微调编辑器（`erfigure web`）
+
+自动排位解决的是「大体放得下」，但总有几处想手动挪一挪 —— 某个菱形离得太远、两个属性挤在一起、
+想把核心实体摆到中间。这条命令把引擎算好的图变成一份**可以在浏览器里拖着改**的单文件页面：
+
+```bash
+python scripts/erfigure.py web examples/case5-views/spec.json -o out/editor.html
+# 双击 out/editor.html 即可 —— 单文件、离线、零依赖，不用起服务，不联网
+```
+
+<p>
+  <img src="webui/shot-editor.png" alt="拖拽编辑器：拖矩形/菱形移动节点，属性跟随，违规实时标红" width="88%">
+</p>
+
+| 能做什么 | 怎么操作 |
+|---|---|
+| 移动节点 | 拖**矩形（实体）/ 菱形（联系）**，挂在它身上的属性椭圆按相同位移跟随 |
+| 移动单个属性 | 拖**椭圆** —— 只动它自己，宿主框不动 |
+| 平移 / 缩放画布 | 空白处拖动；滚轮以光标为锚点缩放；`0` 键适应窗口 |
+| 换口径 | 顶部 `全局 / 基本 / 详图` 三档随时切，共用同一套骨架 |
+| 实时自检 | 底部四项跟着拖动重算；框重叠 / 连线穿框标**红**，连线交叉标**橙** |
+| 撤销 | `Ctrl+Z` / `Ctrl+Y`（拖一次记一格，单纯点选不占历史）；方向键微调 1px，`Shift` 10px |
+| 重排属性 | 「重排属性」按钮：选中某节点就只重排它，未选中则整图重跑自动排位 |
+
+**两条出口**
+
+- **导出 SVG** —— 直接插 Word。渲染规则与命令行引擎一致（见下）。
+- **导出坐标** —— 一份规格 JSON，回灌命令行重出图：
+
+```bash
+python scripts/erfigure.py detail spec.json -o fig.svg     # 与编辑器里看到的一致
+```
+
+正式交付建议走后一条：**命令行才是唯一渲染源**，编辑器用于试错。
+
+**为什么判定要在浏览器里做**
+
+拖拽是连续高频事件。如果每次移动都去问 Python，延迟会让拖动变成幻灯片。所以几何与四项自检
+在浏览器里用**同一套判据**重新实现了一份（`webui/erfigure-core.js`，纯函数、可 Node 直跑）。
+
+代价是几何有了两份实现，因此加了两道保险：
+
+1. **交叉验证进回归**：`tests/js-core-runner.js` 把 core 跑到命令行上，同一份规格两边各跑一遍，
+   要求四项自检与 SVG 输出**完全相同**（5 个案例 × 3 档，见回归第 8 组）。任何一边漂了测试就红。
+2. **产物同一**：编辑器导出的 SVG 与 `erfigure detail` 在同一坐标下**逐字节一致**
+   （实测 8292 字节全等）。所以「导出 SVG」可以直接用，不会出现「页面上看着对、命令行一跑不一样」。
+
+**已知边界**
+
+- 编辑器里的「越界」一项在勾选「画布跟随内容」时恒为 `—` —— 画布自动包住内容，这一项在编辑态
+  没有意义；导出时会做一次归一化（把内容平移到留白内、按包围盒定画布），命令行那边恒为 0。
+- 「自检全 0 ≠ 好看」这条仍然成立：菱形被拖离连线中点很远时自检照样通过，好看与否得自己看。
+
 ## 同一份 schema，多种图（深度 × 范围）
 
 教材里的 E-R 图不止一种，差别不在「谁能画」，而在**属性画到多深、图圈住多大**。这两件事本工具都做成了开关，而且互相正交：
@@ -265,6 +321,7 @@ python scripts/erfigure.py scope examples/case5-views/spec.json \
 | `detail <spec.json> [-o out.svg] [--quiet] [--view global\|basic\|full] [--auto-layout]` | 规格 → 局部图 / 基本图 / 总图（`nodes` / `attrs` 格式） |
 | `views <spec.json> -d DIR [--views global,basic,full] [--stem S] [--focus F] [--depth N]` | 一份规格 → 多档视图各出一张（可先取局部） |
 | `scope <spec.json> --focus F [-o local.json] [--depth N] [--view V] [--svg out.svg]` | 以某实体为中心切出局部子图并重新布局 |
+| `web <spec.json> -o editor.html [--view V] [--title T]` | 规格 → 单文件拖拽微调编辑器（离线 HTML） |
 | `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--detail] [--views DIR] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（`--detail` 直接出局部图规格；+ 可选出图 / 多档视图） |
 | `route <spec.json>` | 打印档位结论、证据、最可能的原因 |
 | `check <spec.json> [--detail] [--view V]` | 只跑四项自检，不落盘（适合 CI） |
@@ -285,15 +342,19 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 75 项校验
+python tests/run_tests.py            # 99 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
 覆盖：确定性（同输入两次字节一致）、产物与已提交版本逐字节一致、四项自检全 0、
 导入器通用性夹具（显式外键 / 复合主键中间表 / 注释转义单引号）、路由分档、
 反向测试（故意重叠必须被检出并非 0 退出）、自动属性布局（确实重排了坐标、可复现、
-6×6 规模不退化）、**多档视图与局部取图**（三档各自的属性数 / 尺寸 / 自检、局部深度单调、
-两轴叠加）、CLI 可用性。
+6×6 规模不退化）、多档视图与局部取图（三档各自的属性数 / 尺寸 / 自检、局部深度单调、
+两轴叠加）、**浏览器几何 ↔ Python 几何一致性**（见下）、CLI 可用性。
+
+最后一组需要 `node`（找不到会自动 SKIP，不影响其余校验）：它把编辑器的几何实现
+`webui/erfigure-core.js` 跑到命令行上，对 5 个案例 × 3 档逐一比对四项自检与 SVG 输出，
+另加一条「故意重叠必须报错」的反向断言 —— 这是「编辑器里的判定与命令行同源」这件事的凭据。
 
 ## 复现实测数据
 

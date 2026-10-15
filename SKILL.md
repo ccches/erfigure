@@ -1,6 +1,6 @@
 ---
 name: erfigure
-description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），且可按实体切出局部子图并重新布局（`scope --focus`）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、论文里的数据库设计图。
+description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），且可按实体切出局部子图并重新布局（`scope --focus`）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检、再导出坐标回灌命令行。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、论文里的数据库设计图。
 agent_created: true
 ---
 
@@ -18,7 +18,7 @@ erfigure/
 ├─ README.md                   给人类用户的文档
 ├─ layout_policy.json          四档策略 + LLM / 代码职责切分
 ├─ scripts/
-│  ├─ erfigure.py              统一 CLI（gen / detail / views / scope / from-ddl / route / check）
+│  ├─ erfigure.py              统一 CLI（gen / detail / views / scope / from-ddl / route / check / web）
 │  ├─ gen_er.py                总图生成器（含四项自检）
 │  ├─ gen_er_detail.py         通用引擎（矩形 / 菱形 / 属性椭圆；--view 切 global/basic/full）
 │  ├─ scope.py                 取局部：以某实体为中心切子图并重新布局
@@ -29,6 +29,10 @@ erfigure/
 │  ├─ render_svg2png.js        SVG → PNG（可选，需 Node）
 │  └─ {stress_test,threshold_scan,topology_scan,boundary_scan,
 │      optimize_bench,layout_hub,attr_layout_bench}.py   实测复现脚本
+├─ webui/
+│  ├─ erfigure-core.js         几何 + 四项自检的浏览器实现（浏览器 / Node 双用，纯函数、不碰 DOM）
+│  ├─ editor.template.html     拖拽编辑器交互层（core 在构建时内联进来）
+│  └─ shot-editor.png          编辑器截图（README 用）
 ├─ examples/
 │  ├─ case1-from-ddl/          6 张表 → 5 实体 + 4 联系（含 m:n）→ 总图
 │  ├─ case2-detail/            学生 ─选修─ 课程 的属性级局部图（坐标手写）
@@ -36,7 +40,8 @@ erfigure/
 │  ├─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
 │  └─ case5-views/             同源四张图：全局 / 基本 / 全属性 / 局部（focus=student）
 └─ tests/
-   ├─ run_tests.py             75 项回归
+   ├─ run_tests.py             99 项回归
+   ├─ js-core-runner.js        把 core 跑到命令行（交叉验证用；需 Node，缺则 SKIP）
    ├─ golden.json              产物哈希基线
    └─ fixtures/                通用性夹具 + 枢纽拓扑规格
 ```
@@ -57,7 +62,10 @@ erfigure/
 5. **读自检行** —— 四项必须全 0。非 0 就按它指的位置改坐标/改规格后再跑，**不要把坏图交出去**。
 6. **读路由器结论** —— 如果 `from-ddl` 报了档 3（或你手动跑了 `route`），说明这张图**排不动**：
    不要硬交，按「排不动怎么办」一节处理。
-7. **可选 PNG** —— 用户要预览时才跑；主产物是 SVG。
+7. **可选：拖拽微调** —— 自检已全 0、但你对位置不满意时（求解器把菱形推离连线中点、
+   属性环朝向别扭），跑 `erfigure web spec.json -o editor.html`，在浏览器里拖到顺眼，
+   导出坐标 JSON 回灌 `erfigure detail`。**布局取舍交给眼睛，正确性仍由命令行兜底。**
+8. **可选 PNG** —— 用户要预览时才跑；主产物是 SVG。
 
 ## 命令
 
@@ -79,6 +87,9 @@ python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.jso
 # 只问档位 / 只看自检（都不落盘，check 可直接进 CI）
 python scripts/erfigure.py route spec.json
 python scripts/erfigure.py check spec.json [--detail] [--view full]
+
+# 拖拽微调：规格 → 单文件离线 HTML 编辑器（双击即用，不需要起服务）
+python scripts/erfigure.py web spec.json -o editor.html [--view full] [--title "标题"]
 ```
 
 Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
@@ -208,6 +219,40 @@ python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.jso
 **什么时候别用它**：要精确复刻某张已定稿的图时，坐标手写更可控 —— 自动排位虽是确定性的
 （同输入同输出），但未必是你想要的那个布局。
 
+## 拖拽微调编辑器（`erfigure web`）
+
+引擎算完坐标后，若要「再挪一下才顺眼」，把它变成一份**单文件、离线、零依赖**的 HTML：
+双击用浏览器打开即可拖，不需要起服务、不联网。
+
+```bash
+python scripts/erfigure.py web spec.json -o editor.html --view full --title "选课 E-R 图"
+```
+
+| 操作 | 行为 |
+|---|---|
+| 拖矩形 / 菱形 | 移动节点；挂在它身上的属性椭圆按相同位移跟随 |
+| 拖椭圆 | 单独移动某个属性（自动排位不理想时改落点） |
+| 空白处拖 / 滚轮 | 平移画布 / 以光标为锚点缩放 |
+| `Ctrl+Z` / `Ctrl+Y` | 撤销 / 重做（拖一次记一格） |
+| 方向键（`Shift` 加速） | 选中节点 1px / 10px 微调 |
+| 「重排属性」 | 对选中节点或整图重跑自动排位 |
+
+拖动时**实时重算四项自检**并高亮违规：框重叠 / 连线穿框标红，连线交叉标橙。
+`--view` 三档随时切换。导出 **SVG**（直接插 Word）或**坐标 JSON**（回灌
+`erfigure detail spec.json -o fig.svg` 重出图）。
+
+**输入格式**：`web` 吃的是**局部图规格**（顶层有 `nodes` / `attrs`），即
+`from-ddl --detail` / `scope` 的产物。总图规格（顶层 `entities` / `relations`）不是它的输入 ——
+总图没有属性层，也没有可微调的必要，直接用 `gen` 出。
+
+**两条铁律**：
+
+1. **正式交付走「导出坐标 → 命令行重跑」**。编辑器导出的 SVG 与 `erfigure detail`
+   在同一坐标下**逐字节一致**（回归里逐案例锁定），来回切不会引入失真。
+2. **几何有两份实现**（Python `gen_er_detail.py` + 浏览器 `webui/erfigure-core.js`），
+   靠回归第 8 组（5 案例 × 3 档 = 15 组）保证**四项自检与 SVG 完全相同**。
+   改任一边的几何常数 / 求交算法，**必须同时改另一边并跑回归**，否则会悄悄分叉。
+
 ## 自检项（全 0 才算通过）
 
 | 字段 | 含义 | 性质 |
@@ -300,6 +345,14 @@ python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.jso
     一律忽略会让 `examples/` 空掉。要忽略就锚定到具体目录（`/output/`），不要用宽 glob。
 11. **PowerShell 包装层的 `-o` 扫描要限定 `.svg`** —— 否则 `from-ddl -o spec.json` 会试图把
     JSON 渲染成 PNG。
+12. **属性框的内部标识必须带宿主** —— 只按属性名当键会撞：不同实体下可以有同名属性
+    （学生.姓名 / 教师.姓名），键写成 `attr:<属性名>` 会让两者的违规标记串到一起
+    （表现为「一个姓名重叠，两个姓名一起变红」）。键用 `attr:<宿主>.<属性名>`。
+    这条在 Python（`gen_er_detail.build()`）与浏览器（`erfigure-core.js` 的 `attrKey`）**两边都要一致**。
+13. **几何常数 / 求交算法是「双份」的** —— `gen_er_detail.py` 与 `webui/erfigure-core.js`
+    各有一份（`EW=150,EH=54,DW=140,DH=60,AW=120,AH=40`、12 边形逼近椭圆、线段求交等）。
+    改一边不改另一边，编辑器里的自检与命令行就会分叉，而**只有回归第 8 组能发现**。
+    改几何后先跑回归，别靠肉眼比对。
 
 ## 已知取舍
 
@@ -307,19 +360,29 @@ python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.jso
   详图才展开全部字段 —— 用 `--view` 切。局部图的属性也常是**节选**，属教科书式示意。
 - 两个审计外键（`*.user_id` 这类）默认不进图 —— 它们是操作人记录，不是业务联系；要在 config 里排除。
 - 宽度按「汉字约 0.53em」估算（宋体经验值）。换非等宽 CJK 字体可能估小导致横向溢出。
+- **编辑器只做「试错」**：`erfigure web` 出的 HTML 不写回规格，导出的坐标 JSON 要回灌
+  `erfigure detail` 才成为正式产物；几何因此有 Python / 浏览器两份，靠回归第 8 组锁死一致。
 - PNG 渲染依赖 `@resvg/resvg-js` 的版本，**不是**确定性产物，所以不纳入回归基线。
 
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 75 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / CLI
+python tests/run_tests.py            # 99 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 浏览器几何一致性 / CLI
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
 改了生成器或示例输入后**一定跑一遍**：`--write` 之前先想清楚「这个字节变化是不是我要的」。
+第 8 组（浏览器几何 ↔ Python 几何一致性）需要 `node`（`webui/erfigure-core.js` 走
+`tests/js-core-runner.js` 直跑）；找不到 `node` 会**自动 SKIP**，不影响其余校验。
 
 ## 变更记录
 
+- v0.4.0（2026-10-15）：`erfigure web` 拖拽微调编辑器 —— 规格 → 单文件离线 HTML，
+  浏览器里拖节点 / 属性、实时看四项自检、导出坐标回灌命令行；几何与自检的浏览器实现
+  `webui/erfigure-core.js`（含截断/求交等，与 Python 同源）；修 `attr:` 键同名属性串号；
+  回归 77 → 99 项（新增浏览器几何一致性组）。
+- v0.3.1（2026-10-15）：修「同一对实体间 m:n 与 1:n 并存时，联系自身属性挂到错误菱形」的 bug
+  （真实 12 表毕设 schema 触发）；配最小夹具。
 - v0.3.0（2026-10-14）：`--view global|basic|full` 三档属性口径；`erfigure views` 一次出多档、
   `erfigure scope` 取局部子图（档 3 拆图的机械化）；`from-ddl --detail` 直接出局部图规格；
   示例 case5；回归 52 → 75 项。

@@ -8,6 +8,7 @@
     erfigure detail   spec.json -o detail.svg     局部图（属性椭圆，主键带下划线）
     erfigure detail   spec.json --view basic      同一份规格换成「基本图」口径
     erfigure views    spec.json -d figs/          一份规格 → 三档视图各出一张
+    erfigure web      spec.json -o editor.html    单文件拖拽微调编辑器（离线 HTML）
     erfigure from-ddl schema.sql -c cfg.json -o spec.json [--detail] [--views DIR]
     erfigure route    spec.json                   该走哪一档引擎（结论 + 证据）
     erfigure check    spec.json                   只跑四项自检，不落盘
@@ -23,13 +24,14 @@
   · LLM **不得覆盖**自检结论 —— 档位与合格判定是纯函数，见 route_engine.py。
 """
 import argparse
+import json
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.3.1'
+__version__ = '0.4.0'
 
 
 # ----------------------------------------------------------------- 子命令实现
@@ -112,6 +114,86 @@ def cmd_scope(argv):
     """以某个实体为中心切出局部子图（大 schema 拆图那一档的机械化实现）。"""
     import scope
     return scope.main(argv)
+
+
+def cmd_web(argv):
+    """规格 → 单文件拖拽编辑器（离线 HTML，双击即用，无服务端）。
+
+    引擎先把坐标全部算好（坐标留空的属性在这里补齐），再把结果注入一份自包含的
+    HTML：浏览器里用**同一套几何与四项自检**做实时渲染，因此拖动是零延迟的。
+
+    编辑器里改完有两条出路：
+      · 导出 SVG —— 渲染规则与命令行一致，可直接插 Word；
+      · 导出坐标 JSON —— 回灌 `erfigure detail` 重跑，得到与命令行逐字节一致的产物。
+    正式交付建议走后一条：命令行才是唯一渲染源。
+    """
+    ap = argparse.ArgumentParser(prog='erfigure web',
+                                 description='规格 → 单文件拖拽微调编辑器（离线 HTML）')
+    ap.add_argument('spec', help='规格 JSON（nodes / attrs / relations 格式）')
+    ap.add_argument('-o', '--out', required=True, help='输出的 .html')
+    ap.add_argument('--view', choices=('global', 'basic', 'full'), default='full',
+                    help='打开时的默认档位（默认 full）')
+    ap.add_argument('--title', help='页面标题（默认取规格文件名）')
+    ap.add_argument('--quiet', action='store_true', help='只输出路径')
+    a = ap.parse_args(argv)
+
+    import gen_er_detail as D
+    spec = D.load_spec(a.spec)
+    placed, failed = D.layout_attrs(spec)      # 编辑器需要完整坐标，留空的在这里补齐
+
+    n_ent = sum(1 for n in spec['nodes'].values() if n['kind'] == 'rect')
+    n_rel = len(spec['relations'])
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    ui_dir = os.path.normpath(os.path.join(here, '..', 'webui'))
+    tpl_path = os.path.join(ui_dir, 'editor.template.html')
+    core_path = os.path.join(ui_dir, 'erfigure-core.js')
+    for p in (tpl_path, core_path):
+        if not os.path.exists(p):
+            sys.stderr.write('找不到编辑器资源：%s\n' % p)
+            return 2
+    with open(tpl_path, encoding='utf-8') as f:
+        tpl = f.read()
+    with open(core_path, encoding='utf-8') as f:
+        core = f.read()
+
+    payload = {
+        'W': spec['W'], 'H': spec['H'],
+        'nodes': spec['nodes'],
+        'attrs': [list(x) for x in spec['attrs']],
+        'relations': [list(r) for r in spec['relations']],
+        'view': a.view,
+        'stem': os.path.splitext(os.path.basename(a.spec))[0],
+    }
+    # 内联 JSON 里的 `</` 必须打断，否则会提前闭合 <script>
+    blob = json.dumps(payload, ensure_ascii=False).replace('</', '<\\/')
+
+    def esc_html(s):
+        return (s.replace('&', '&amp;').replace('<', '&lt;')
+                 .replace('>', '&gt;').replace('"', '&quot;'))
+
+    stem = payload['stem']
+    title = esc_html(a.title or ('E-R 图拖拽编辑器 — %s' % stem))
+    sub = esc_html('%d 实体 · %d 联系 · %d 属性' % (n_ent, n_rel, len(spec['attrs'])))
+
+    html = (tpl.replace('/*__ERFIGURE_CORE__*/', core)
+               .replace('__ERFIGURE_PAYLOAD__', blob)
+               .replace('__ERFIGURE_TITLE__', title)
+               .replace('__ERFIGURE_SUB__', sub))
+
+    out = os.path.abspath(a.out)
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(html)
+
+    if not a.quiet:
+        print('entities=%d  relations=%d  attrs=%d  view=%s%s'
+              % (n_ent, n_rel, len(spec['attrs']), a.view,
+                 ('  [自动补位: %d 个属性]' % placed) if placed else ''))
+        if failed:
+            print('  注意：%d 个属性自动排位失败，编辑器里会显示为违规，请手工拖动' % failed)
+    print('%s  %d KB  → 双击打开即可拖拽微调' % (out, os.path.getsize(out) // 1024))
+    return 0
 
 
 def cmd_from_ddl(argv):
@@ -205,6 +287,7 @@ COMMANDS = {
     'detail': (cmd_detail, '规格 → 局部图 SVG（属性椭圆；--view 切档位）'),
     'views': (cmd_views, '一份规格 → 多档视图（global/basic/full；--focus 取局部）'),
     'scope': (cmd_scope, '以某实体为中心切出局部子图'),
+    'web': (cmd_web, '规格 → 单文件拖拽微调编辑器（离线 HTML）'),
     'from-ddl': (cmd_from_ddl, '建表脚本 → 规格 JSON（+ 可选出图 / 多档视图）'),
     'route': (cmd_route, '规格 → 该走哪一档引擎'),
     'check': (cmd_check, '只跑四项自检，不落盘'),

@@ -24,6 +24,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,7 +90,7 @@ def load_spec_check(spec_path, detail=None):
 # --------------------------------------------------------------------- 各项
 
 def t_artifacts(golden, tmp):
-    print('\n[1/8] 产物一致性与确定性（重新生成 → 逐字节比对）')
+    print('\n[1/9] 产物一致性与确定性（重新生成 → 逐字节比对）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     case2 = os.path.join(ROOT, 'examples', 'case2-detail')
 
@@ -136,14 +137,14 @@ def t_artifacts(golden, tmp):
 
 
 def t_selfcheck(golden):
-    print('\n[2/8] 四项几何自检（示例应为全 0）')
+    print('\n[2/9] 四项几何自检（示例应为全 0）')
     for r, want in golden['self_checks'].items():
         got = load_spec_check(os.path.join(ROOT, r.replace('/', os.sep)))
         check('%s → %s' % (r, got), got == want, '期望 %s' % want)
 
 
 def t_ddl_importer(golden):
-    print('\n[3/8] 导入器通用性（合成 schema 夹具）')
+    print('\n[3/9] 导入器通用性（合成 schema 夹具）')
     import ddl_to_spec as D
     exp = golden['ddl_importer']
     fixture = os.path.join(ROOT, exp['_fixture'].replace('/', os.sep))
@@ -198,7 +199,7 @@ def t_ddl_importer(golden):
 
 
 def t_router(golden):
-    print('\n[4/8] 路由器（分档判定）')
+    print('\n[4/9] 路由器（分档判定）')
     import route_engine as R
     for r, want in golden['router'].items():
         res = R.route_file(os.path.join(ROOT, r.replace('/', os.sep)), rounds=8)
@@ -210,7 +211,7 @@ def t_router(golden):
 
 
 def t_negative(tmp):
-    print('\n[5/8] 反向测试（自检必须真的是活的）')
+    print('\n[5/9] 反向测试（自检必须真的是活的）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     with open(os.path.join(case1, 'spec.json'), encoding='utf-8') as f:
         spec = json.load(f)
@@ -231,7 +232,7 @@ def t_negative(tmp):
 
 
 def t_attr_layout(golden, tmp):
-    print('\n[6/8] 自动属性布局（坐标留空 → layout_attrs 排位）')
+    print('\n[6/9] 自动属性布局（坐标留空 → layout_attrs 排位）')
     import gen_er_detail as D
     case3 = os.path.join(ROOT, 'examples', 'case3-auto-attrs')
     spec_path = os.path.join(case3, 'spec.json')
@@ -313,7 +314,7 @@ def t_attr_layout(golden, tmp):
 
 
 def t_views(golden, tmp):
-    print('\n[7/8] 多档视图与局部取图（--view / --focus）')
+    print('\n[7/9] 多档视图与局部取图（--view / --focus）')
     case1 = os.path.join(ROOT, 'examples', 'case1-from-ddl')
     case5 = os.path.join(ROOT, 'examples', 'case5-views')
     spec5 = os.path.join(case5, 'spec.json')
@@ -382,12 +383,124 @@ def t_views(golden, tmp):
     check('--focus 与 --views 叠加可用', rc == 0, log.strip()[-300:])
 
 
+JS_RUNNER = os.path.join(HERE, 'js-core-runner.js')
+
+# 覆盖三种输入形态：坐标手写 / 属性坐标全留空（走自动排位）/ 从大图切出的子图
+JS_CASES = [
+    'examples/case2-detail/spec.json',
+    'examples/case3-auto-attrs/spec.json',
+    'examples/case4-global-pk/spec.json',
+    'examples/case5-views/spec.json',
+    'examples/case5-views/local-student.json',
+]
+
+
+def find_node():
+    """找一个可用的 node。
+
+    找不到就跳过交叉验证 —— 编辑器本身零依赖，node 只用来做「两份几何实现
+    没有漂」这层额外证明，不该因此让整个回归失败。
+    """
+    exe = shutil.which('node')
+    if exe:
+        return exe
+    import glob as _glob
+    pats = [os.path.expanduser('~/.workbuddy/binaries/node/versions/*/node.exe'),
+            os.path.expanduser('~/.workbuddy/binaries/node/versions/*/bin/node'),
+            '/usr/local/bin/node', '/usr/bin/node',
+            'C:/Program Files/nodejs/node.exe']
+    for pat in pats:
+        for hit in sorted(_glob.glob(pat), reverse=True):
+            if os.path.exists(hit):
+                return hit
+    return None
+
+
+def t_js_parity(tmp):
+    """浏览器里的几何（webui/erfigure-core.js）必须与 Python 引擎判定一致。
+
+    这是「编辑器可以拖」这件事成立的前提：拖拽是浏览器算的，若两边判据不同，
+    页面上看着合格、命令行一跑却报错，工具就废了。所以同一份规格要两边各跑一遍，
+    四项自检与 SVG 输出都必须完全相同。
+    """
+    print('\n[8/9] 浏览器几何 ↔ Python 几何 一致性')
+    node = find_node()
+    if not node:
+        print('  SKIP 未找到 node —— 跳过本组（编辑器仍可用，只是少了这层证明）')
+        return
+
+    import gen_er_detail as D
+
+    def js_run(path, cmd, view):
+        r = subprocess.run([node, JS_RUNNER, path, cmd, view],
+                           capture_output=True, cwd=ROOT)
+        if r.returncode != 0:
+            return None, (r.stderr or b'').decode('utf-8', 'replace')[-220:]
+        return r.stdout.decode('utf-8'), ''
+
+    keys = ('rect_out', 'box_overlap', 'line_cross', 'line_thru')
+    n_ok = 0
+    for relp in JS_CASES:
+        path = os.path.join(ROOT, relp)
+        if not os.path.exists(path):
+            continue
+        name = '/'.join(relp.split('/')[-2:])
+        for view in ('global', 'basic', 'full'):
+            spec = D.load_spec(path)
+            D.apply_view(spec, view)
+            py_svg, py_chk = D.build(spec)
+
+            js_chk_s, err = js_run(path, 'check', view)
+            js_svg, err2 = js_run(path, 'svg', view)
+            if js_chk_s is None or js_svg is None:
+                check('%s %s：JS 侧可运行' % (name, view), False, err or err2)
+                continue
+
+            j = json.loads(js_chk_s)
+            ok_chk = all(py_chk[k] == j[k] for k in keys)
+            ok_attr = len(spec['attrs']) == j['n_attrs']
+            ok_svg = js_svg == py_svg
+            good = ok_chk and ok_attr and ok_svg
+            n_ok += 1 if good else 0
+            check('%s %-7s 自检 + SVG 与 Python 一致' % (name, view), good,
+                  'py=%s js=%s attrs %d/%d svg %d/%d' % (
+                      [py_chk[k] for k in keys], [j[k] for k in keys],
+                      len(spec['attrs']), j['n_attrs'], len(py_svg), len(js_svg)))
+
+    # 反向：故意重叠，两边都必须报出来 —— 证明 JS 自检不是恒真
+    bad = {'W': 900, 'H': 600,
+           'nodes': {'a': {'kind': 'rect', 'label': '甲', 'sub': 'a', 'cx': 300, 'cy': 300},
+                     'b': {'kind': 'rect', 'label': '乙', 'sub': 'b', 'cx': 340, 'cy': 320}},
+           'attrs': [], 'relations': []}
+    bad_path = os.path.join(tmp, 'js-bad.json')
+    with open(bad_path, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(bad, f, ensure_ascii=False)
+    js_chk_s, err = js_run(bad_path, 'check', 'full')
+    ok_bad = js_chk_s is not None and json.loads(js_chk_s)['box_overlap'] > 0
+    check('反向：故意重叠时 JS 自检报 box_overlap > 0', ok_bad, err)
+
+    # web 子命令：产出必须是单文件、自包含（离线双击可用，页面里就该有几何实现）
+    out = os.path.join(tmp, 'editor.html')
+    rc, log = run_cli(['web', 'examples/case5-views/spec.json', '-o', out, '--quiet'])
+    ok_rc = rc == 0 and os.path.exists(out)
+    check('erfigure web 产出编辑器 HTML', ok_rc, log.strip()[-200:])
+    if ok_rc:
+        with open(out, encoding='utf-8') as f:
+            html = f.read()
+        check('编辑器是单文件（无外部 script / link 引用）',
+              ('<script src=' not in html) and ('<link' not in html))
+        check('几何实现已内联进页面', 'ErfigureCore' in html)
+        check('规格数据已内联进页面', 'erfigure-payload' in html)
+        check('页面里含四项自检字段',
+              all(k in html for k in keys))
+
+
 def t_cli(tmp):
-    print('\n[8/8] CLI 可用性')
+    print('\n[9/9] CLI 可用性')
     rc, log = run_cli(['--version'])
     check('erfigure --version 可用', rc == 0 and 'erfigure' in log, log.strip())
     rc, log = run_cli(['--help'])
-    for sub in ('gen', 'detail', 'views', 'scope', 'from-ddl', 'route', 'check'):
+    for sub in ('gen', 'detail', 'views', 'scope', 'web', 'from-ddl', 'route', 'check'):
         check('帮助里列出子命令 %s' % sub, sub in log)
     rc, _ = run_cli(['check', os.path.join(ROOT, 'examples', 'case1-from-ddl', 'spec.json')])
     check('erfigure check 对合格图返回 0', rc == 0)
@@ -412,6 +525,7 @@ def main(argv=None):
         t_negative(tmp)
         t_attr_layout(golden, tmp)
         t_views(golden, tmp)
+        t_js_parity(tmp)
         t_cli(tmp)
 
     print('\n%s' % ('-' * 68))
