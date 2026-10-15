@@ -179,6 +179,23 @@ def t_ddl_importer(golden):
     names = [e[1] for e in spec['entities']]
     check("bug③：注释里转义过的单引号 g''rade 仍解析出中文名", '班级' in names, str(names))
 
+    # bug④：同一对实体之间「m:n 中间表」与「普通 1:n 外键」共存时
+    #（如 家庭 ─加入─ 用户 与 家庭.creator_id → 用户），中间表的列只能挂在
+    # m:n 那颗菱形上。早先按 frozenset(a,b) 配对，两条菱形都会命中中间表。
+    fj = os.path.join(ROOT, 'tests', 'fixtures', 'join-with-sibling-fk.sql')
+    with open(fj, encoding='utf-8') as f:
+        d = D.convert(f.read(), {}, do_route=False, detail=True)
+    multi = [r for r in d['relations'] if r[3] == 'm']
+    plain = [r for r in d['relations'] if r[3] != 'm']
+    owners = sorted(set(a[0] for a in d['attrs']))
+    check('bug④：同一对实体间 m:n 与 1:n 并存，各自只生成一条联系',
+          len(multi) == 1 and len(plain) == 1,
+          'm:n=%d 1:n=%d rels=%s' % (len(multi), len(plain), d['relations']))
+    check('bug④（附）：中间表的列只挂在 m:n 菱形上，1:n 菱形不带任何属性',
+          bool(multi) and all(r[0] in owners for r in multi)
+          and all(r[0] not in owners for r in plain),
+          'attrs 宿主=%s  m:n 菱形=%s' % (owners, [r[0] for r in multi]))
+
 
 def t_router(golden):
     print('\n[4/8] 路由器（分档判定）')

@@ -29,7 +29,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.3.0'
+__version__ = '0.3.1'
 
 
 # ----------------------------------------------------------------- 子命令实现

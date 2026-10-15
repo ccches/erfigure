@@ -419,13 +419,23 @@ def build_detail(tables, entities, relations):
                 continue
             attrs.append([eid, _col_label(c), c['name'] in t['pk']])
 
-    join_by_pair = {frozenset(t.get('join_refs') or []): t
+    # ② 联系自身列：只有 m:n 联系（ca=='m'）才承载中间表自己的列。
+    # 同一对实体之间可能既有 m:n 联系、又有普通 1:n 外键 —— 例如「家庭 ─加入─ 用户」
+    # 与「家庭.creator_id → 用户」共存，两条菱形连的是同一对实体。此前只按
+    # frozenset(a,b) 配对，两条都会命中中间表，把成员ID/家庭角色/加入时间重复挂到
+    # 「创建」菱形上。改按 ca 区分，且同一实体对只认第一条 m:n 联系。
+    join_by_pair = {frozenset(t['join_refs']): t
                     for t in tables
                     if t['is_join'] and len(t.get('join_refs') or []) == 2}
+    used_pairs = set()
     for rid, a, b, ca, cb in rel_list:                   # ② 联系自身列
-        jt = join_by_pair.get(frozenset((a, b)))
-        if not jt:
+        if ca != 'm':
             continue
+        pair = frozenset((a, b))
+        jt = join_by_pair.get(pair)
+        if not jt or pair in used_pairs:
+            continue
+        used_pairs.add(pair)
         fkcols = set(f['col'] for f in jt['fks'])
         for c in jt['cols']:
             if c['name'] in fkcols:
