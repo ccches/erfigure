@@ -33,7 +33,8 @@ erfigure/
 │  ├─ erfigure-core.js         几何 + 四项自检的浏览器实现（浏览器 / Node 双用，纯函数、不碰 DOM）
 │  ├─ editor.template.html     拖拽编辑器交互层（core 在构建时内联进来）
 │  ├─ album.template.html      图册交互层（左侧列全部表、右侧看大图；构建时注入内联 SVG）
-│  └─ shot-editor.png          编辑器截图（README 用）
+│  ├─ shot-editor.png          编辑器截图（README 用）
+│  └─ shot-album.png           图册截图（README 用）
 ├─ examples/
 │  ├─ case1-from-ddl/          6 张表 → 5 实体 + 4 联系（含 m:n）→ 总图
 │  ├─ case2-detail/            学生 ─选修─ 课程 的属性级局部图（坐标手写）

@@ -341,6 +341,8 @@ python scripts/erfigure.py entities spec.json -o out/singles --kind all --name l
 点哪张换哪张；右侧大图可适应窗口 / 原始大小 / 缩放，标题栏还带这张图的
 四项自检结论。
 
+<img src="webui/shot-album.png" alt="单体图图册：左侧列全部表，右侧看大图，可缩放、可另存 SVG" width="88%">
+
 | 操作 | |
 |---|---|
 | 点侧栏 / `↑` `↓`（或 `j` `k`） | 换图 |
