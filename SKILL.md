@@ -1,6 +1,6 @@
 ---
 name: erfigure
-description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），可按实体切出局部子图并重新布局（`scope --focus`），也可**每张表单独出一张**（`entities`，图上只有一个框和它自己的字段；加 `--html` 还能把这套图合成一份「左侧目录 / 右侧大图」的离线图册页面）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检，再导出 PNG（1×~4×，零依赖栅格化）/ SVG / 坐标回灌命令行。仅需 Python 标准库（PNG 需可选的 node + resvg）。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、单体ER图、每张表一张图、E-R图册、单表ER图册、表结构图、论文里的数据库设计图。
+description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），可按实体切出局部子图并重新布局（`scope --focus`），也可**每张表单独出一张**（`entities`，图上只有一个框和它自己的字段；加 `--html` 还能把一张整体图 + 这套逐表图合成一份「左侧目录 / 右侧大图」的离线图册，整体图排在最前）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检，再导出 PNG（1×~4×，零依赖栅格化）/ SVG / 坐标回灌命令行。仅需 Python 标准库（PNG 需可选的 node + resvg）。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、单体ER图、每张表一张图、E-R图册、单表ER图册、表结构图、论文里的数据库设计图。
 agent_created: true
 ---
 
@@ -32,7 +32,7 @@ erfigure/
 ├─ webui/
 │  ├─ erfigure-core.js         几何 + 四项自检的浏览器实现（浏览器 / Node 双用，纯函数、不碰 DOM）
 │  ├─ editor.template.html     拖拽编辑器交互层（core 在构建时内联进来）
-│  ├─ album.template.html      图册交互层（左侧列全部表、右侧看大图；构建时注入内联 SVG）
+│  ├─ album.template.html      图册交互层（左侧「整体 / 实体表 / 联系」三组、右侧看大图；构建时注入内联 SVG）
 │  ├─ shot-editor.png          编辑器截图（README 用）
 │  └─ shot-album.png           图册截图（README 用）
 ├─ examples/
@@ -42,7 +42,7 @@ erfigure/
 │  ├─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
 │  └─ case5-views/             同源四张图：全局 / 基本 / 全属性 / 局部（focus=student）
 └─ tests/
-   ├─ run_tests.py             124 项回归
+   ├─ run_tests.py             134 项回归
    ├─ js-core-runner.js        把 core 跑到命令行（交叉验证用；需 Node，缺则 SKIP）
    ├─ golden.json              产物哈希基线
    └─ fixtures/                通用性夹具 + 枢纽拓扑规格
@@ -88,9 +88,9 @@ python scripts/erfigure.py detail detail-spec.json -o detail.svg --view basic
 python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.json --view full
 
 # 一张表一张图（每张只有一个节点 + 它自己的属性；--png 顺带出位图）
-# --html 再顺带一份图册页面：左侧挑表、右侧看大图（单文件离线，给不装工具的人翻）
+# --html 再顺带一份图册页面：整体图 + 逐表图（单文件离线，给不装工具的人翻）
 python scripts/erfigure.py entities spec.json -o singles/ [--kind all] [--name label] [--png] \
-       [--html singles/图册.html] [--title "XX系统 · 单表 E-R 图册"]
+       [--html singles/图册.html] [--title "XX系统 · E-R 图册"] [--whole global|basic|full|off]
 
 # 只问档位 / 只看自检（都不落盘，check 可直接进 CI）
 python scripts/erfigure.py route spec.json
@@ -208,7 +208,8 @@ python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.jso
 ```bash
 python scripts/erfigure.py entities spec.json -o out/singles \
   [--kind rect|diamond|all] [--view basic|full] [--name id|label] \
-  [--spec-out] [--png] [--html album.html] [--title "图册标题"]
+  [--spec-out] [--png] [--html album.html] [--title "图册标题"] \
+  [--whole auto|off|global|basic|full]
 ```
 
 | 开关 | 作用 |
@@ -218,7 +219,8 @@ python scripts/erfigure.py entities spec.json -o out/singles \
 | `--name` | 文件名取节点 id（默认）或中文 label（重名自动加编号） |
 | `--spec-out` | 同时写出每张图的规格 JSON |
 | `--png` | 顺带栅格化到 `<outdir>/png/`（需 node + `@resvg/resvg-js`） |
-| `--html` | 顺带出**图册页面**：左侧挑表、右侧看大图（单文件离线 HTML） |
+| `--html` | 顺带出**图册页面**：整体图 + 全部逐表图（单文件离线 HTML） |
+| `--whole` | 图册最前那张「整体图」的档位；默认 `auto` = 出图册时用 `global`（无属性总图） |
 
 **没有属性的节点会跳过并如实报出来**（出出来是个白框，没有意义）—— 所以 `--kind all` 时，
 被折成菱形且没有非外键列的中间表不会出图。
@@ -229,9 +231,17 @@ python scripts/erfigure.py entities spec.json -o out/singles \
 `--spec-out` 是为**单张回炉**准备的：整套图里只有某一张不顺眼时，拿它那份 JSON 单独
 `erfigure web` 拖，或改完坐标 `erfigure detail` 重出图 —— 实测与原图**逐字节一致**。
 
-**图册（`--html`）** —— 把这一整套合成一份离线 HTML：左侧列全部表（按实体 / 联系分组、
-带字段数），点哪张换哪张；右侧大图可适应窗口 / 缩放，标题栏带这张图的四项自检结论。
-可筛选（`/` 聚焦）、`↑↓` 翻页、`+` `−` `0` `1` 缩放、单张另存 SVG。
+**图册（`--html`）** —— 把「整体 + 逐表」合成一份离线 HTML：左侧三组
+（**整体 · 实体表 · 联系**，带字段数），点哪张换哪张；右侧大图可适应窗口 / 缩放，
+标题栏带这张图的四项自检结论。可筛选（`/` 聚焦）、`↑↓` 翻页、`+` `−` `0` `1` 缩放、
+单张另存 SVG。
+
+**最前面那张是「整体图」**（全库一张）—— 于是「整库有哪些实体、怎么关联」与
+「每张表有哪些字段」在一份页面里贯通，正好是论文图集的标准形态。它默认取 `global`
+档（无属性总图），`--whole basic` 换带主键、`--whole full` 带全部属性、`--whole off`
+不要；同时落盘为 `<outdir>/00-整体总图.svg`（`00-` 保证排在最前，也进 `--png`）。
+**整体图不是另画的**：沿用规格已有坐标、只按档位裁属性，所以与
+`erfigure detail spec.json --view V` 的输出**逐字节相同**（回归里逐档锁定）。
 
 图册是**查看器**：SVG 字节直接复用已经写出的产物，不重算几何（回归锚死了「页里的 SVG
 与磁盘文件逐字节一致」这条）。交给不装工具的人（老师、评审）自己翻正好；
@@ -347,8 +357,8 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
    - 挑密度高的实体，各自出一张局部详图：
      `erfigure scope spec.json --focus <实体> --depth 1 -o local.json --view full`
    - 要「一表一图」就 `erfigure entities spec.json -o singles/`（一次出全套，
-     不必逐个 `--focus`）；再挂 `--html singles/图册.html` 就多一份能翻的图册页面，
-     适合直接把「全部表结构」一次交出去。
+     不必逐个 `--focus`）；再挂 `--html singles/图册.html` 就得到一份「整体图在最前 +
+     逐表图在后」的图册页面，适合把「整库结构 + 全部表结构」一次性交出去。
    - 合起来就是「总图 + 若干分图」。大 schema 论文图本来就是这么画的，不是退而求其次。
      （「挑哪几个实体」仍是语义判断、由你决定；「切出来画不画得下」由脚本保证。）
 3. 若用户坚持要一张全图：如实说明**几何过定**的原因（一个实体框周长 2×(150+54)=408 px，
@@ -429,7 +439,7 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 124 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 单体图批量出口 / 图册页面 / 浏览器几何一致性 / CLI
+python tests/run_tests.py            # 134 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 单体图批量出口 / 图册页面（含整体图）/ 浏览器几何一致性 / CLI
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -439,6 +449,11 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 
 ## 变更记录
 
+- v0.8.0（2026-10-16）：图册**融合整体图** —— `entities --html` 出的页面里，
+  最前面多一张「整体图」（全库一张，默认 `global` 无属性总图，`--whole` 可换
+  `basic`/`full`/`off`），侧栏变成「整体 · 实体表 · 联系」三组。整体图沿用规格坐标、
+  只按档位裁属性，因此与 `detail --view V` **逐字节一致**，并落盘为
+  `<outdir>/00-整体总图.svg`（进 `--png`）。回归 124 → 134 项。
 - v0.7.0（2026-10-16）：`entities --html` **单体图图册** —— 左侧列全部表（按实体 / 联系
   分组）、右侧看大图，可筛选 / 键盘翻页 / 缩放 / 单张另存 SVG；单文件离线，双击即用。
   图册只做**查看**（SVG 字节复用产物，不重算几何，回归锚死逐字节一致）；改图仍走 `web`。

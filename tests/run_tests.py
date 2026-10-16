@@ -523,12 +523,61 @@ def t_entities(tmp):
             drift.append(it.get('file'))
     check('图册里的 SVG 与磁盘产物逐字节一致（查看器不改图）', not drift, str(drift))
 
+    # ---- 整体图与逐表图**融合在同一份图册**里（v0.8.0）----
+    check('图册最前是「整体图」', bool(items) and items[0].get('kind') == 'whole',
+          str(items[0].get('kind')) if items else 'no items')
+    whole = items[0] if items else {}
+    wf = whole.get('file', '')
+    check('整体图也落盘（00- 前缀，排在逐表图前面）',
+          wf.startswith('00-') and os.path.exists(os.path.join(d5, wf + '.svg')), wf)
+    check('整体图默认取 global 档（无属性）', whole.get('nattrs') == 0,
+          str(whole.get('nattrs')))
+    check('整体图条目带说明（实体 / 联系 / 档位）',
+          '整库' in (whole.get('note') or ''), str(whole.get('note')))
+    # 最强的一条：整体图不是另画的，就是 `detail --view global` 那一张
+    dw = os.path.join(tmp, 'whole-global.svg')
+    run_cli(['detail', case5, '--view', 'global', '-o', dw, '--quiet'])
+    check('整体图与 detail --view global 逐字节一致',
+          os.path.exists(dw) and open(dw, encoding='utf-8').read() == whole.get('svg'))
+
+    d6 = os.path.join(tmp, 'ent6')
+    alb6 = os.path.join(tmp, 'album6.html')
+    run_cli(['entities', case5, '-o', d6, '--html', alb6, '--kind', 'rect',
+             '--whole', 'off', '--quiet'])
+    h6 = open(alb6, encoding='utf-8').read()
+    i6 = h6.index(tag) + len(tag)
+    items6 = json.loads(h6[i6:h6.index('</script>', i6)])['items']
+    check('--whole off：图册里没有整体图，也不落盘',
+          all(x['kind'] != 'whole' for x in items6)
+          and not any(f.startswith('00-') for f in os.listdir(d6)),
+          str(sorted(os.listdir(d6))))
+
+    d7 = os.path.join(tmp, 'ent7')
+    run_cli(['entities', case5, '-o', d7, '--kind', 'rect', '--whole', 'basic',
+             '--quiet'])
+    bw = os.path.join(d7, '00-整体基本图.svg')
+    db = os.path.join(tmp, 'whole-basic.svg')
+    run_cli(['detail', case5, '--view', 'basic', '-o', db, '--quiet'])
+    check('--whole basic 不配 --html 也出整体图，且与 detail 同源',
+          os.path.exists(bw) and open(bw, encoding='utf-8').read()
+          == open(db, encoding='utf-8').read(), str(sorted(os.listdir(d7))))
+    d8 = os.path.join(tmp, 'ent8')
+    run_cli(['entities', case5, '-o', d8, '--kind', 'rect', '--whole', 'full',
+             '--quiet'])
+    check('--whole full 出「整体全属性图」',
+          os.path.exists(os.path.join(d8, '00-整体全属性图.svg')),
+          str(sorted(os.listdir(d8))))
+    # 纯出图集（不带 --html、--whole 走 auto）时不该多出文件
+    check('默认 auto：不出图册就不带整体图',
+          not any(f.startswith('00-') for f in os.listdir(d4)),
+          str(sorted(os.listdir(d4))))
+
     check('图册自包含（无外链脚本 / 样式）',
           not any(('src="http' in html, "src='http" in html, 'href="http' in html,
                    'src="//' in html)))
     for token, desc in (('id="q"', '筛选框'), ('zFit', '适应窗口'),
                         ('ArrowDown', '键盘翻页'), ('album-data', '内联数据'),
-                        ('id="stage"', '图册画布')):
+                        ('id="stage"', '图册画布'), ("'whole'", '整体分组')):
         check('图册含%s' % desc, token in html)
 
 

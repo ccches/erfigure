@@ -9,7 +9,7 @@
     erfigure detail   spec.json --view basic      同一份规格换成「基本图」口径
     erfigure views    spec.json -d figs/          一份规格 → 三档视图各出一张
     erfigure entities spec.json -o figs/          一张表一张图：每个节点一张单体属性图
-    erfigure entities spec.json -o figs/ --html album.html   同上，并出一份图册页面
+    erfigure entities spec.json -o figs/ --html album.html   同上 + 整体图 + 一份图册页面
     erfigure web      spec.json -o editor.html    单文件拖拽微调编辑器（离线 HTML）
     erfigure from-ddl schema.sql -c cfg.json -o spec.json [--detail] [--views DIR]
     erfigure route    spec.json                   该走哪一档引擎（结论 + 证据）
@@ -33,7 +33,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.7.0'
+__version__ = '0.8.0'
 
 
 # ----------------------------------------------------------------- 子命令实现
@@ -217,6 +217,34 @@ def build_album(items, title, sub, out, quiet=False):
     return size
 
 
+def _whole_figure(src, view):
+    """整份规格 → 一张「整体图」（全库范围，属性按档位裁剪）。
+
+    与 `erfigure detail spec.json --view V` **同源**：节点、联系、已有坐标一律沿用，
+    只按档位过滤属性；坐标有缺才自动排位。所以这张图和命令行单独出一份**逐字节一致**
+    —— 图册里那张「整体」不是另画的，就是同一张图。
+
+    返回 (svg, chk, spec)。
+    """
+    import gen_er_detail as D
+    w = {
+        'W': src['W'], 'H': src['H'],
+        'nodes': {k: dict(v) for k, v in src['nodes'].items()},
+        'attrs': [list(x) for x in src['attrs']],
+        'relations': [list(r) for r in src['relations']],
+    }
+    if src.get('auto_attrs'):
+        w['auto_attrs'] = True
+    D.apply_view(w, view)
+    D.layout_attrs(w)          # 坐标齐全时空操作；只有缺坐标的才排
+    svg, chk = D.build(w)
+    return svg, chk, w
+
+
+WHOLE_STEM = {'global': '00-整体总图', 'basic': '00-整体基本图',
+              'full': '00-整体全属性图'}
+
+
 def cmd_entities(argv):
     """一份规格 → 每个节点一张单体图（单表属性图）。
 
@@ -228,9 +256,15 @@ def cmd_entities(argv):
     与 `scope --depth 0` 的分工：那条路要求焦点是**实体**且沿实体图取子图；
     这条对矩形/菱形一视同仁，恒出「一个节点 + 它的属性」，且能一次出全套。
 
-    加 `--html` 还会把这一整套合成一份**图册页面**（单文件离线 HTML）：
-    左侧列全部表、右侧看大图，可筛选 / 键盘翻页 / 缩放。图册只是查看器 ——
-    它复用的是同一批 SVG 字节，不重算几何。给不装工具的人看正好。
+    加 `--html` 还会合成一份**图册页面**（单文件离线 HTML）：左侧列全部表、
+    右侧看大图，可筛选 / 键盘翻页 / 缩放。图册只是查看器 —— 它复用的是同一批
+    SVG 字节，不重算几何。给不装工具的人看正好。
+
+    出图册时（`--whole auto`，默认）会**额外带一张「整体图」放在图册最前** ——
+    全库一张，默认取 `global` 档（无属性的总图），于是「整体 → 逐表」在一份
+    页面里就能上下贯通；它同时落盘为 `<outdir>/00-整体总图.svg`（可进 `--png`
+    批量），内容与 `erfigure detail spec.json --view global` 逐字节一致。
+    `--whole basic|full` 换成带主键 / 带全部属性；`--whole off` 不要整体图。
     """
     ap = argparse.ArgumentParser(prog='erfigure entities',
                                  description='一份规格 → 每个节点一张单体图（单表属性图）')
@@ -249,9 +283,18 @@ def cmd_entities(argv):
     ap.add_argument('--html', metavar='FILE',
                     help='顺带出一份图册页面（单文件离线 HTML）：左侧列全部表，'
                          '点哪张看哪张，可筛选 / 键盘翻页 / 缩放')
+    ap.add_argument('--whole', choices=('auto', 'off', 'global', 'basic', 'full'),
+                    default='auto',
+                    help='图册最前那张「整体图」的属性档位：auto=出图册时用 global'
+                         '（默认）/ off=不要 / global=无属性总图 / basic=带主键 / '
+                         'full=带全部属性')
     ap.add_argument('--title', help='图册页面标题（默认取规格文件名）')
     ap.add_argument('--quiet', action='store_true', help='只输出路径')
     a = ap.parse_args(argv)
+
+    whole_mode = a.whole
+    if whole_mode == 'auto':                      # 出图册才自动带整体图，纯出图集时不带
+        whole_mode = 'global' if a.html else 'off'
 
     import gen_er_detail as D
     src = D.load_spec(a.spec)
@@ -277,6 +320,40 @@ def cmd_entities(argv):
 
     rc, skipped, done = 0, [], 0
     album = []                                    # --html 的页面数据（按出图顺序）
+
+    # ---- 整体图：全库一张，放在图册最前（与逐表图同处一份页面）----
+    if whole_mode != 'off':
+        svg_w, chk_w, spec_w = _whole_figure(src, whole_mode)
+        wstem = WHOLE_STEM[whole_mode]
+        with open(os.path.join(outdir, wstem + '.svg'), 'w',
+                  encoding='utf-8', newline='\n') as f:
+            f.write(svg_w)
+        keys = ('rect_out', 'box_overlap', 'line_cross', 'line_thru')
+        hard_w = sum(1 for k in keys if chk_w[k])
+        rc = rc or (1 if hard_w else 0)
+        n_e = sum(1 for n in spec_w['nodes'].values() if n['kind'] == 'rect')
+        n_r = len(spec_w['nodes']) - n_e
+        w_labels = {'global': '整体总图', 'basic': '整体基本图', 'full': '整体全属性图'}
+        album.append({
+            'id': '__whole__',
+            'en': '全部表',
+            'label': w_labels[whole_mode],
+            'kind': 'whole',
+            'nattrs': len(spec_w['attrs']),
+            'file': wstem,
+            'svg': svg_w,
+            'W': spec_w['W'], 'H': spec_w['H'],
+            'hard': hard_w,
+            'note': '整库 · %d 实体 · %d 联系 · 属性档位 %s'
+                    % (n_e, n_r, whole_mode),
+        })
+        if not a.quiet:
+            print('%-24s %-8s attrs=%2d size=%dx%d  rect_out=%d  box_overlap=%d  '
+                  'line_cross=%d  line_thru=%d'
+                  % (wstem + '.svg', '整体(%s)' % whole_mode, len(spec_w['attrs']),
+                     spec_w['W'], spec_w['H'], chk_w['rect_out'], chk_w['box_overlap'],
+                     chk_w['line_cross'], chk_w['line_thru']))
+
     for nid, node in picked:
         # 单体图 = 一个节点 + 它的属性；坐标一律重排（原图坐标对单张图没有意义）
         sub = {
@@ -335,12 +412,15 @@ def cmd_entities(argv):
         svg_dir_to_png(outdir, a.quiet)
     if a.html and album:
         n_ent = sum(1 for x in album if x['kind'] == 'rect')
-        n_rel = len(album) - n_ent
+        n_rel = sum(1 for x in album if x['kind'] == 'diamond')
+        n_all = sum(1 for x in album if x['kind'] == 'whole')
         stem = os.path.splitext(os.path.basename(a.spec))[0]
         bits = ([('%d 实体' % n_ent)] if n_ent else []) + \
                ([('%d 联系' % n_rel)] if n_rel else [])
-        build_album(album, a.title or ('E-R 单体图 — %s' % stem),
-                    '%d 张 · %s · view=%s' % (len(album), ' + '.join(bits), a.view),
+        sub = '%d 张 · %s · view=%s' % (len(album), ' + '.join(bits), a.view)
+        if n_all:
+            sub += ' ＋ 整体图（%s）' % whole_mode
+        build_album(album, a.title or ('E-R 单体图 — %s' % stem), sub,
                     a.html, a.quiet)
     return rc
 

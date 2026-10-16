@@ -55,6 +55,10 @@
     border-radius:2px; background:#fff;
   }
   .dot.diamond{transform:rotate(45deg); border-radius:1px; border-color:#b45309}
+  .dot.whole{
+    width:11px; height:11px; flex:0 0 11px; border-radius:3px;
+    border-color:var(--accent); background:var(--accent-soft);
+  }
   .nm{font-weight:500; overflow:hidden; text-overflow:ellipsis}
   .en{color:var(--faint); font-size:11px; font-family:ui-monospace,Consolas,monospace;
       overflow:hidden; text-overflow:ellipsis; flex:1}
@@ -178,9 +182,9 @@
     slides.push(d);
   });
 
-  /* ---- 侧边栏：按实体 / 联系分组 ---- */
+  /* ---- 侧边栏：整体 / 实体 / 联系 三组 ---- */
   var rows = [];
-  [['rect', '实体表'], ['diamond', '联系']].forEach(function (g) {
+  [['whole', '整体'], ['rect', '实体表'], ['diamond', '联系']].forEach(function (g) {
     var picks = [];
     ITEMS.forEach(function (it, i) { if (it.kind === g[0]) picks.push(i); });
     if (!picks.length) return;
@@ -193,11 +197,14 @@
       var el = document.createElement('div');
       el.className = 'item';
       el.dataset.i = i;
-      el.dataset.k = (it.label + ' ' + it.en + ' ' + (it.kind === 'diamond' ? '联系' : '实体')).toLowerCase();
-      el.innerHTML = '<span class="dot ' + (it.kind === 'diamond' ? 'diamond' : 'rect') + '"></span>'
+      var kw = it.kind === 'whole' ? ' 整体 全局 总图 整库 全库'
+                                   : (it.kind === 'diamond' ? ' 联系' : ' 实体');
+      el.dataset.k = (it.label + ' ' + it.en + kw).toLowerCase();
+      var right = it.kind === 'whole' ? '' : String(it.nattrs);
+      el.innerHTML = '<span class="dot ' + (it.kind === 'whole' ? 'whole' : it.kind) + '"></span>'
         + '<span class="nm">' + esc(it.label) + '</span>'
         + '<span class="en">' + esc(it.en) + '</span>'
-        + '<span class="ct">' + it.nattrs + '</span>';
+        + '<span class="ct">' + right + '</span>';
       el.addEventListener('click', function () { select(i); });
       list.appendChild(el);
       rows.push(el);
@@ -211,8 +218,12 @@
     slides.forEach(function (s, k) { s.hidden = (k !== i); });
     var it = ITEMS[i];
     tName.textContent = it.label;
-    tSub.innerHTML = '<code>' + esc(it.en) + '</code> · ' + it.nattrs + ' 个属性'
-      + (it.kind === 'diamond' ? ' · 联系' : '');
+    if (it.kind === 'whole') {
+      tSub.textContent = it.note || '整库';
+    } else {
+      tSub.innerHTML = '<code>' + esc(it.en) + '</code> · ' + it.nattrs + ' 个属性'
+        + (it.kind === 'diamond' ? ' · 联系' : '');
+    }
     if (it.hard > 0) {
       tChk.className = 'badge bad';
       tChk.textContent = '⚠ ' + it.hard + ' 项几何违规';
@@ -319,10 +330,13 @@
 
   window.addEventListener('resize', function () { if (mode === 'fit') { apply(); } });
 
-  /* ---- 开局：第一张 ---- */
-  var first = 0;
-  for (var i = 0; i < ITEMS.length; i++) { if (ITEMS[i].kind === 'rect') { first = i; break; } }
-  select(first);
+  /* ---- 开局：有整体图就先看整体，否则第一张实体表 ---- */
+  var first = -1;
+  for (var i = 0; i < ITEMS.length; i++) { if (ITEMS[i].kind === 'whole') { first = i; break; } }
+  if (first < 0) {
+    for (var j = 0; j < ITEMS.length; j++) { if (ITEMS[j].kind === 'rect') { first = j; break; } }
+  }
+  select(first >= 0 ? first : 0);
   syncBtns();
 })();
 </script>
