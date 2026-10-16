@@ -490,6 +490,47 @@ def t_entities(tmp):
     check('--name label 用中文名做文件名', os.path.exists(os.path.join(d4, '甲表.svg')),
           str(os.listdir(d4)))
 
+    # ---- 图册（--html）：左侧目录 + 右侧大图，单文件离线 ----
+    d5 = os.path.join(tmp, 'ent5')
+    alb = os.path.join(tmp, 'album.html')
+    rc5, log5 = run_cli(['entities', case5, '-o', d5, '--html', alb,
+                         '--kind', 'all', '--name', 'label', '--title', '测试图册'])
+    check('erfigure entities --html 成功', rc5 == 0 and os.path.exists(alb),
+          log5.strip()[-200:])
+    html = open(alb, encoding='utf-8').read()
+
+    # 内联 JSON 用字符串切分取，不引 re：payload 里的 `</` 已被打断成 `<\/`，
+    # 所以第一个 `</script>` 就是数据块的收尾。
+    tag = '<script id="album-data" type="application/json">'
+    data = {}
+    if tag in html:
+        i = html.index(tag) + len(tag)
+        data = json.loads(html[i:html.index('</script>', i)])
+    items = data.get('items', [])
+    files = sorted(f[:-4] for f in os.listdir(d5) if f.endswith('.svg'))
+    check('图册内联了页面数据', bool(items))
+    check('图册收录了全部 %d 张' % len(files), len(items) == len(files),
+          '%d vs %d' % (len(items), len(files)))
+    check('图册条目带类型 / 标签 / 属性数',
+          all(('kind' in it and 'label' in it and 'nattrs' in it) for it in items))
+
+    # 关键：图册只是**查看器**。它里面的 SVG 必须与已经写出的 .svg 逐字节一致 ——
+    # 一旦有人在这里重算几何，图册看到的与交付的就不是同一张图了。
+    drift = []
+    for it in items:
+        p = os.path.join(d5, it['file'] + '.svg')
+        if not os.path.exists(p) or open(p, encoding='utf-8').read() != it['svg']:
+            drift.append(it.get('file'))
+    check('图册里的 SVG 与磁盘产物逐字节一致（查看器不改图）', not drift, str(drift))
+
+    check('图册自包含（无外链脚本 / 样式）',
+          not any(('src="http' in html, "src='http" in html, 'href="http' in html,
+                   'src="//' in html)))
+    for token, desc in (('id="q"', '筛选框'), ('zFit', '适应窗口'),
+                        ('ArrowDown', '键盘翻页'), ('album-data', '内联数据'),
+                        ('id="stage"', '图册画布')):
+        check('图册含%s' % desc, token in html)
+
 
 def t_js_parity(tmp):
     """浏览器里的几何（webui/erfigure-core.js）必须与 Python 引擎判定一致。

@@ -42,7 +42,9 @@ python scripts/erfigure.py views examples/case5-views/spec.json -d out/views
 python scripts/erfigure.py views examples/case5-views/spec.json -d out/local --focus student --depth 1
 
 # ⑦ 一张表一张图：每个实体（或联系）单独出一张 —— 只有一个节点 + 它名下的属性椭圆
-python scripts/erfigure.py entities examples/case5-views/spec.json -o out/singles
+#    加 --html 顺带出一份「图册页面」：左侧挑表、右侧看大图（单文件离线，双击即用）
+python scripts/erfigure.py entities examples/case5-views/spec.json -o out/singles \
+       --kind all --name label --html out/图册.html
 
 # ⑧ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
 python scripts/erfigure.py route examples/case1-from-ddl/spec.json
@@ -315,6 +317,7 @@ python scripts/erfigure.py entities examples/case5-views/spec.json -o out/single
 | `--name id\|label` | 文件名取节点 id（默认）还是中文名（重名自动加编号） |
 | `--spec-out` | 同时写出每张图的规格 JSON |
 | `--png` | 顺带栅格化到 `<outdir>/png/`（需 node + `@resvg/resvg-js`） |
+| `--html FILE` | 顺带出一份**图册页面**：左侧挑表、右侧看大图（单文件离线 HTML） |
 
 **没有属性的节点会被跳过并如实报出来** —— 出出来是个白框，没有意义。
 
@@ -326,6 +329,28 @@ python scripts/erfigure.py entities spec.json -o out/singles --spec-out
 python scripts/erfigure.py web    out/singles/student.spec.json -o out/singles/student-editor.html
 python scripts/erfigure.py detail out/singles/student.spec.json -o out/singles/re.svg   # 与 student.svg 全等
 ```
+
+### 图册页面（`--html`）：一堆图，一本册子
+
+```bash
+python scripts/erfigure.py entities spec.json -o out/singles --kind all --name label \
+       --html out/单体图册.html --title "智能家居系统 · 单表 E-R 图册"
+```
+
+一份离线 HTML，双击就开：**左侧列全部表**（按实体 / 联系分组，带字段数），
+点哪张换哪张；右侧大图可适应窗口 / 原始大小 / 缩放，标题栏还带这张图的
+四项自检结论。
+
+| 操作 | |
+|---|---|
+| 点侧栏 / `↑` `↓`（或 `j` `k`） | 换图 |
+| 筛选框（`/` 聚焦） | 中文名与表名都能匹配，空分组自动收起 |
+| `+` `−`、`Ctrl+滚轮` | 缩放；`0` 适应窗口，`1` 原始大小 |
+| 「下载 SVG」 | 把当前这张存成文件 |
+
+**图册是查看器，不是渲染源。** 它复用的就是 `entities` 已经写出的那批 SVG 字节，
+不重算几何 —— 页里看到的与单独打开 `.svg` 完全相同，回归里把这一条锚死了。
+要改图仍然走 `web` 编辑器改坐标、或改规格重跑；图册只管「看」。
 
 ## 五个参考案例（可直接复现）
 
@@ -365,7 +390,7 @@ python scripts/erfigure.py detail out/singles/student.spec.json -o out/singles/r
 | `detail <spec.json> [-o out.svg] [--quiet] [--view global\|basic\|full] [--auto-layout]` | 规格 → 局部图 / 基本图 / 总图（`nodes` / `attrs` 格式） |
 | `views <spec.json> -d DIR [--views global,basic,full] [--stem S] [--focus F] [--depth N]` | 一份规格 → 多档视图各出一张（可先取局部） |
 | `scope <spec.json> --focus F [-o local.json] [--depth N] [--view V] [--svg out.svg]` | 以某实体为中心切出局部子图并重新布局 |
-| `entities <spec.json> -o DIR [--kind rect\|diamond\|all] [--name id\|label] [--spec-out] [--png]` | 一张表一张图：每个节点一张单体属性图 |
+| `entities <spec.json> -o DIR [--kind rect\|diamond\|all] [--name id\|label] [--spec-out] [--png] [--html FILE]` | 一张表一张图：每个节点一张单体属性图；`--html` 顺带出**图册页面**（左侧挑表、右侧看大图） |
 | `web <spec.json> -o editor.html [--view V] [--title T] [--stem S]` | 规格 → 单文件拖拽微调编辑器（离线 HTML；拖完可导出 PNG / SVG / 坐标） |
 | `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--detail] [--views DIR] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（`--detail` 直接出局部图规格；+ 可选出图 / 多档视图） |
 | `route <spec.json>` | 打印档位结论、证据、最可能的原因 |
@@ -394,7 +419,7 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 113 项校验
+python tests/run_tests.py            # 124 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -403,7 +428,8 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 反向测试（故意重叠必须被检出并非 0 退出）、自动属性布局（确实重排了坐标、可复现、
 6×6 规模不退化）、多档视图与局部取图（三档各自的属性数 / 尺寸 / 自检、局部深度单调、
 两轴叠加）、单体图批量出口（每实体一张、每张只含一个节点且无联系、属性数对得上、
-规格回灌后逐字节一致、无属性节点跳过并报告）、
+规格回灌后逐字节一致、无属性节点跳过并报告）、**图册页面**（张数对得上、条目带元数据、
+页里的 SVG 与磁盘产物逐字节一致、自包含无外链）、
 **浏览器几何 ↔ Python 几何一致性**（见下）、CLI 可用性。
 
 最后一组需要 `node`（找不到会自动 SKIP，不影响其余校验）：它把编辑器的几何实现

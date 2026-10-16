@@ -9,6 +9,7 @@
     erfigure detail   spec.json --view basic      同一份规格换成「基本图」口径
     erfigure views    spec.json -d figs/          一份规格 → 三档视图各出一张
     erfigure entities spec.json -o figs/          一张表一张图：每个节点一张单体属性图
+    erfigure entities spec.json -o figs/ --html album.html   同上，并出一份图册页面
     erfigure web      spec.json -o editor.html    单文件拖拽微调编辑器（离线 HTML）
     erfigure from-ddl schema.sql -c cfg.json -o spec.json [--detail] [--views DIR]
     erfigure route    spec.json                   该走哪一档引擎（结论 + 证据）
@@ -32,7 +33,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.6.0'
+__version__ = '0.7.0'
 
 
 # ----------------------------------------------------------------- 子命令实现
@@ -179,6 +180,43 @@ def cmd_scope(argv):
     return scope.main(argv)
 
 
+def _esc_html(s):
+    return (s.replace('&', '&amp;').replace('<', '&lt;')
+             .replace('>', '&gt;').replace('"', '&quot;'))
+
+
+def build_album(items, title, sub, out, quiet=False):
+    """把若干张 SVG 合成一份「左侧目录 / 右侧大图」的离线图册（单文件 HTML）。
+
+    每张图预置在页面里，切换零重建；支持筛选、键盘翻页与缩放。
+    图册只是**查看器** —— 它不重算几何，SVG 逐字节来自已经写出的产物，
+    所以图册里看到的和单独打开 .svg 完全一致。
+    """
+    tpl_path = os.path.normpath(os.path.join(HERE, os.pardir, 'webui',
+                                             'album.template.html'))
+    if not os.path.exists(tpl_path):
+        sys.stderr.write('找不到图册模板：%s\n' % tpl_path)
+        return 0
+    with open(tpl_path, encoding='utf-8') as f:
+        tpl = f.read()
+    payload = {'title': title, 'sub': sub, 'items': items}
+    # 内联 JSON 里的 `</` 必须打断，否则会提前闭合 <script>
+    blob = json.dumps(payload, ensure_ascii=False).replace('</', '<\\/')
+    html = (tpl.replace('__ALBUM_PAYLOAD__', blob)
+               .replace('__ALBUM_TITLE__', _esc_html(title)))
+    out = os.path.abspath(out)
+    parent = os.path.dirname(out)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(out, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(html)
+    size = os.path.getsize(out)
+    if not quiet:
+        print('图册 %d 张 → %s  %d KB  （左侧挑表，右侧看大图）'
+              % (len(items), out, size // 1024))
+    return size
+
+
 def cmd_entities(argv):
     """一份规格 → 每个节点一张单体图（单表属性图）。
 
@@ -189,6 +227,10 @@ def cmd_entities(argv):
 
     与 `scope --depth 0` 的分工：那条路要求焦点是**实体**且沿实体图取子图；
     这条对矩形/菱形一视同仁，恒出「一个节点 + 它的属性」，且能一次出全套。
+
+    加 `--html` 还会把这一整套合成一份**图册页面**（单文件离线 HTML）：
+    左侧列全部表、右侧看大图，可筛选 / 键盘翻页 / 缩放。图册只是查看器 ——
+    它复用的是同一批 SVG 字节，不重算几何。给不装工具的人看正好。
     """
     ap = argparse.ArgumentParser(prog='erfigure entities',
                                  description='一份规格 → 每个节点一张单体图（单表属性图）')
@@ -204,6 +246,10 @@ def cmd_entities(argv):
                     help='同时写出每张图的规格 JSON（可交给 detail / web 复用）')
     ap.add_argument('--png', action='store_true',
                     help='顺带栅格化 PNG 到 <outdir>/png/（需 node + @resvg/resvg-js）')
+    ap.add_argument('--html', metavar='FILE',
+                    help='顺带出一份图册页面（单文件离线 HTML）：左侧列全部表，'
+                         '点哪张看哪张，可筛选 / 键盘翻页 / 缩放')
+    ap.add_argument('--title', help='图册页面标题（默认取规格文件名）')
     ap.add_argument('--quiet', action='store_true', help='只输出路径')
     a = ap.parse_args(argv)
 
@@ -230,6 +276,7 @@ def cmd_entities(argv):
         names[nid] = base if not k else '%s-%d' % (base, k + 1)
 
     rc, skipped, done = 0, [], 0
+    album = []                                    # --html 的页面数据（按出图顺序）
     for nid, node in picked:
         # 单体图 = 一个节点 + 它的属性；坐标一律重排（原图坐标对单张图没有意义）
         sub = {
@@ -259,6 +306,20 @@ def cmd_entities(argv):
         hard = any(chk[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru'))
         rc = rc or (1 if hard else 0)
         done += 1
+        if a.html:                                # 图册页面逐张收集（SVG 直接复用，不重算）
+            lab = node.get('label') or nid
+            album.append({
+                'id': nid,
+                'en': '' if lab == nid else nid,
+                'label': lab,
+                'kind': node['kind'],
+                'nattrs': len(sub['attrs']),
+                'file': names[nid],
+                'svg': svg,
+                'W': sub['W'], 'H': sub['H'],
+                'hard': sum(1 for k in ('rect_out', 'box_overlap',
+                                        'line_cross', 'line_thru') if chk[k]),
+            })
         if not a.quiet:
             print('%-24s %-8s attrs=%2d size=%dx%d  rect_out=%d  box_overlap=%d  '
                   'line_cross=%d  line_thru=%d'
@@ -272,6 +333,15 @@ def cmd_entities(argv):
                   % (len(skipped), ', '.join(skipped)))
     if a.png and done:
         svg_dir_to_png(outdir, a.quiet)
+    if a.html and album:
+        n_ent = sum(1 for x in album if x['kind'] == 'rect')
+        n_rel = len(album) - n_ent
+        stem = os.path.splitext(os.path.basename(a.spec))[0]
+        bits = ([('%d 实体' % n_ent)] if n_ent else []) + \
+               ([('%d 联系' % n_rel)] if n_rel else [])
+        build_album(album, a.title or ('E-R 单体图 — %s' % stem),
+                    '%d 张 · %s · view=%s' % (len(album), ' + '.join(bits), a.view),
+                    a.html, a.quiet)
     return rc
 
 
