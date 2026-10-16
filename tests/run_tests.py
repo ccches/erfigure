@@ -416,6 +416,81 @@ def find_node():
     return None
 
 
+def t_entities(tmp):
+    print('\n[8/10] 单体图批量出口（erfigure entities）')
+    case5 = os.path.join(ROOT, 'examples', 'case5-views', 'spec.json')
+    src = json.load(open(case5, encoding='utf-8'))
+    ents = [k for k, v in src['nodes'].items() if v['kind'] == 'rect']
+    n_attr = {}
+    for a in src['attrs']:
+        n_attr[a[0]] = n_attr.get(a[0], 0) + 1
+
+    d1 = os.path.join(tmp, 'ent1')
+    rc, log = run_cli(['entities', case5, '-o', d1, '--spec-out'])
+    check('erfigure entities 成功', rc == 0, log.strip()[-300:])
+    got = sorted(f[:-4] for f in os.listdir(d1) if f.endswith('.svg'))
+    check('每个实体一张图（%d 张）' % len(ents), got == sorted(ents), str(got))
+
+    lone, bad, counts = [], [], {}
+    for eid in sorted(ents):
+        sub = json.load(open(os.path.join(d1, eid + '.spec.json'), encoding='utf-8'))
+        if list(sub['nodes']) != [eid]:
+            lone.append(eid)
+        counts[eid] = len(sub['attrs'])
+        if sub.get('relations'):
+            lone.append(eid + '(relations 非空)')
+        got_chk = load_spec_check(os.path.join(d1, eid + '.spec.json'))
+        if any(got_chk[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')):
+            bad.append(eid)
+    check('每张图只含那一个节点、且不带任何联系', not lone, str(lone))
+    check('每张图的属性数与该节点自有的属性数一致',
+          counts == {e: n_attr.get(e, 0) for e in ents}, str(counts))
+    check('每张图四项自检全 0', not bad, str(bad))
+
+    # 从「规格 → 图」这条路回到「图 → 规格 → 图」应当是同一个字节
+    eid = sorted(ents)[0]
+    again = os.path.join(tmp, 're-' + eid + '.svg')
+    rc2, _ = run_cli(['detail', os.path.join(d1, eid + '.spec.json'), '-o', again])
+    check('%s 规格回灌 detail 得到逐字节一致的产物' % eid,
+          rc2 == 0 and sha256(again) == sha256(os.path.join(d1, eid + '.svg')))
+
+    d2 = os.path.join(tmp, 'ent2')
+    run_cli(['entities', case5, '-o', d2, '--quiet'])
+    same = all(sha256(os.path.join(d1, f)) == sha256(os.path.join(d2, f))
+               for f in os.listdir(d2) if f.endswith('.svg'))
+    check('批量出图可复现（两次逐字节一致）', same)
+
+    # 无属性的节点出的是空框 —— 必须跳过并如实报出来，而不是悄悄给一张白图
+    mini = {
+        'W': 800.0, 'H': 600.0,
+        'nodes': {
+            'alpha': {'kind': 'rect', 'label': '甲表', 'sub': 'alpha',
+                      'cx': 400.0, 'cy': 300.0},
+            'beta': {'kind': 'rect', 'label': '乙表', 'sub': 'beta',
+                     'cx': 400.0, 'cy': 300.0},
+            'relx': {'kind': 'diamond', 'label': '关联', 'cx': 400.0, 'cy': 300.0},
+        },
+        'attrs': [['alpha', '主键', None, None, True],
+                  ['alpha', '字段一', None, None, False],
+                  ['relx', '联系字段', None, None, False]],
+        'relations': [],
+    }
+    mp = os.path.join(tmp, 'mini.json')
+    with open(mp, 'w', encoding='utf-8') as f:
+        json.dump(mini, f, ensure_ascii=False)
+    d3 = os.path.join(tmp, 'ent3')
+    rc3, log3 = run_cli(['entities', mp, '-o', d3, '--kind', 'all'])
+    made3 = sorted(f[:-4] for f in os.listdir(d3) if f.endswith('.svg'))
+    check('菱形（联系）也能出单体图', rc3 == 0 and 'relx' in made3, str(made3))
+    check('无属性节点被跳过（乙表不出）', 'beta' not in made3, str(made3))
+    check('跳过项被如实报告', 'beta' in log3, log3.strip()[-200:])
+
+    d4 = os.path.join(tmp, 'ent4')
+    run_cli(['entities', mp, '-o', d4, '--name', 'label', '--kind', 'rect', '--quiet'])
+    check('--name label 用中文名做文件名', os.path.exists(os.path.join(d4, '甲表.svg')),
+          str(os.listdir(d4)))
+
+
 def t_js_parity(tmp):
     """浏览器里的几何（webui/erfigure-core.js）必须与 Python 引擎判定一致。
 
@@ -423,7 +498,7 @@ def t_js_parity(tmp):
     页面上看着合格、命令行一跑却报错，工具就废了。所以同一份规格要两边各跑一遍，
     四项自检与 SVG 输出都必须完全相同。
     """
-    print('\n[8/9] 浏览器几何 ↔ Python 几何 一致性')
+    print('\n[9/10] 浏览器几何 ↔ Python 几何 一致性')
     node = find_node()
     if not node:
         print('  SKIP 未找到 node —— 跳过本组（编辑器仍可用，只是少了这层证明）')
@@ -501,11 +576,12 @@ def t_js_parity(tmp):
 
 
 def t_cli(tmp):
-    print('\n[9/9] CLI 可用性')
+    print('\n[10/10] CLI 可用性')
     rc, log = run_cli(['--version'])
     check('erfigure --version 可用', rc == 0 and 'erfigure' in log, log.strip())
     rc, log = run_cli(['--help'])
-    for sub in ('gen', 'detail', 'views', 'scope', 'web', 'from-ddl', 'route', 'check'):
+    for sub in ('gen', 'detail', 'views', 'scope', 'entities', 'web', 'from-ddl',
+                'route', 'check'):
         check('帮助里列出子命令 %s' % sub, sub in log)
     rc, _ = run_cli(['check', os.path.join(ROOT, 'examples', 'case1-from-ddl', 'spec.json')])
     check('erfigure check 对合格图返回 0', rc == 0)
@@ -530,6 +606,7 @@ def main(argv=None):
         t_negative(tmp)
         t_attr_layout(golden, tmp)
         t_views(golden, tmp)
+        t_entities(tmp)
         t_js_parity(tmp)
         t_cli(tmp)
 

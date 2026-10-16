@@ -41,11 +41,14 @@ python scripts/erfigure.py detail examples/case5-views/spec.json --view basic  -
 python scripts/erfigure.py views examples/case5-views/spec.json -d out/views
 python scripts/erfigure.py views examples/case5-views/spec.json -d out/local --focus student --depth 1
 
-# ⑦ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
+# ⑦ 一张表一张图：每个实体（或联系）单独出一张 —— 只有一个节点 + 它名下的属性椭圆
+python scripts/erfigure.py entities examples/case5-views/spec.json -o out/singles
+
+# ⑧ 只问「这份规格该走哪一档引擎」，并只看自检，不落盘
 python scripts/erfigure.py route examples/case1-from-ddl/spec.json
 python scripts/erfigure.py check examples/case5-views/spec.json --detail --view full
 
-# ⑧ 打开拖拽编辑器：引擎算完坐标后，在浏览器里拖着微调（单文件、离线、双击即用）
+# ⑨ 打开拖拽编辑器：引擎算完坐标后，在浏览器里拖着微调（单文件、离线、双击即用）
 #    拖完可导出 PNG（1×~4×，白底）/ SVG / 坐标 JSON —— PNG 也是浏览器端栅格化，零依赖
 python scripts/erfigure.py web examples/case5-views/spec.json -o out/editor.html --stem 选课平台-ER图
 ```
@@ -248,7 +251,7 @@ python scripts/erfigure.py web spec.json -o out/editor.html --stem 选课平台E
 代价是几何有了两份实现，因此加了两道保险：
 
 1. **交叉验证进回归**：`tests/js-core-runner.js` 把 core 跑到命令行上，同一份规格两边各跑一遍，
-   要求四项自检与 SVG 输出**完全相同**（5 个案例 × 3 档，见回归第 8 组）。任何一边漂了测试就红。
+   要求四项自检与 SVG 输出**完全相同**（5 个案例 × 3 档，见回归第 9 组）。任何一边漂了测试就红。
 2. **产物同一**：编辑器导出的 SVG 与 `erfigure detail` 在同一坐标下**逐字节一致**
    （实测 8292 字节全等）。所以「导出 SVG」可以直接用，不会出现「页面上看着对、命令行一跑不一样」。
 
@@ -295,6 +298,35 @@ python scripts/erfigure.py scope examples/case5-views/spec.json \
 
 **这是「大 schema 排不动」的出口。** 路由规则的档 3 是「拆图」，此前工具只能*建议*拆，现在 `scope` 把这一步机械化了：整库出总图（`global`），挑密度高的实体各自出一张局部详图（`focus` + `full`），合起来就是论文里那套「总图 + 若干分图」。
 
+## 一张表一张图（`erfigure entities`）
+
+还有一种常见交付形态：**每张表单独一张**，图上只有那张表的一个框和它的字段 ——
+论文里逐表说明结构用的就是这种。它不落在上面那两轴里，因为范围恒为「一个节点」。
+
+```bash
+python scripts/erfigure.py entities examples/case5-views/spec.json -o out/singles
+# out/singles/student.svg / course.svg / ...   每张里只有一个节点
+```
+
+| 开关 | 作用 |
+|---|---|
+| `--kind rect\|diamond\|all` | 出哪些节点：实体（默认）/ 联系 / 全部 |
+| `--view basic\|full` | 只画主键，还是画全部字段（默认 `full`） |
+| `--name id\|label` | 文件名取节点 id（默认）还是中文名（重名自动加编号） |
+| `--spec-out` | 同时写出每张图的规格 JSON |
+| `--png` | 顺带栅格化到 `<outdir>/png/`（需 node + `@resvg/resvg-js`） |
+
+**没有属性的节点会被跳过并如实报出来** —— 出出来是个白框，没有意义。
+
+`--spec-out` 的价值在**单张回炉**：整套图里只有某一张排得不顺眼时，拿它那份 JSON
+单独开编辑器拖，或改完坐标重出图。这条闭环实测是逐字节一致的：
+
+```bash
+python scripts/erfigure.py entities spec.json -o out/singles --spec-out
+python scripts/erfigure.py web    out/singles/student.spec.json -o out/singles/student-editor.html
+python scripts/erfigure.py detail out/singles/student.spec.json -o out/singles/re.svg   # 与 student.svg 全等
+```
+
 ## 五个参考案例（可直接复现）
 
 | | 案例一 | 案例二 | 案例三 | 案例四 | 案例五 |
@@ -333,6 +365,7 @@ python scripts/erfigure.py scope examples/case5-views/spec.json \
 | `detail <spec.json> [-o out.svg] [--quiet] [--view global\|basic\|full] [--auto-layout]` | 规格 → 局部图 / 基本图 / 总图（`nodes` / `attrs` 格式） |
 | `views <spec.json> -d DIR [--views global,basic,full] [--stem S] [--focus F] [--depth N]` | 一份规格 → 多档视图各出一张（可先取局部） |
 | `scope <spec.json> --focus F [-o local.json] [--depth N] [--view V] [--svg out.svg]` | 以某实体为中心切出局部子图并重新布局 |
+| `entities <spec.json> -o DIR [--kind rect\|diamond\|all] [--name id\|label] [--spec-out] [--png]` | 一张表一张图：每个节点一张单体属性图 |
 | `web <spec.json> -o editor.html [--view V] [--title T] [--stem S]` | 规格 → 单文件拖拽微调编辑器（离线 HTML；拖完可导出 PNG / SVG / 坐标） |
 | `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--detail] [--views DIR] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（`--detail` 直接出局部图规格；+ 可选出图 / 多档视图） |
 | `route <spec.json>` | 打印档位结论、证据、最可能的原因 |
@@ -361,7 +394,7 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 101 项校验
+python tests/run_tests.py            # 113 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -369,7 +402,9 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 导入器通用性夹具（显式外键 / 复合主键中间表 / 注释转义单引号）、路由分档、
 反向测试（故意重叠必须被检出并非 0 退出）、自动属性布局（确实重排了坐标、可复现、
 6×6 规模不退化）、多档视图与局部取图（三档各自的属性数 / 尺寸 / 自检、局部深度单调、
-两轴叠加）、**浏览器几何 ↔ Python 几何一致性**（见下）、CLI 可用性。
+两轴叠加）、单体图批量出口（每实体一张、每张只含一个节点且无联系、属性数对得上、
+规格回灌后逐字节一致、无属性节点跳过并报告）、
+**浏览器几何 ↔ Python 几何一致性**（见下）、CLI 可用性。
 
 最后一组需要 `node`（找不到会自动 SKIP，不影响其余校验）：它把编辑器的几何实现
 `webui/erfigure-core.js` 跑到命令行上，对 5 个案例 × 3 档逐一比对四项自检与 SVG 输出，

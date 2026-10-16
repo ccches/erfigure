@@ -8,6 +8,7 @@
     erfigure detail   spec.json -o detail.svg     局部图（属性椭圆，主键带下划线）
     erfigure detail   spec.json --view basic      同一份规格换成「基本图」口径
     erfigure views    spec.json -d figs/          一份规格 → 三档视图各出一张
+    erfigure entities spec.json -o figs/          一张表一张图：每个节点一张单体属性图
     erfigure web      spec.json -o editor.html    单文件拖拽微调编辑器（离线 HTML）
     erfigure from-ddl schema.sql -c cfg.json -o spec.json [--detail] [--views DIR]
     erfigure route    spec.json                   该走哪一档引擎（结论 + 证据）
@@ -31,10 +32,72 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.5.0'
+__version__ = '0.6.0'
 
 
 # ----------------------------------------------------------------- 子命令实现
+
+# --------------------------------------------------- PNG（可选，附赠而非主产物）
+
+RESVG_PKG = os.path.join('@resvg', 'resvg-js')
+
+
+def _node_modules_candidates():
+    """可能装着 @resvg/resvg-js 的 node_modules 目录（按可信度排序）。
+
+    三处常见位置：仓库里自己装的、NODE_PATH 指定的、WorkBuddy 沙箱的 node 工作区
+    （这台机器上 resvg 就装在那里）。只有真的存在该包才会被返回 —— 找不到就当成没装，
+    不猜、不装、不联网。
+    """
+    cands = [os.path.normpath(os.path.join(HERE, os.pardir, 'node_modules')),
+             os.path.normpath(os.path.join(HERE, os.pardir, os.pardir, 'node_modules'))]
+    cands += [p for p in (os.environ.get('NODE_PATH') or '').split(os.pathsep) if p]
+    cands.append(os.path.join(os.path.expanduser('~'), '.workbuddy', 'binaries',
+                              'node', 'workspace', 'node_modules'))
+    out = []
+    for p in cands:
+        p = os.path.normpath(p)
+        if p not in out and os.path.isdir(os.path.join(p, RESVG_PKG)):
+            out.append(p)
+    return out
+
+
+def svg_dir_to_png(svg_dir, quiet=False):
+    """把一个目录里的 SVG 栅格化成 <dir>/png/*.png（2×，白底）。
+
+    依赖可选的 node + @resvg/resvg-js。缺任一样都只是**跳过并说明**，不把已经出好的
+    SVG 那一趟搞成失败 —— PNG 是附赠，SVG 才是主产物。返回 True 表示确实渲了。
+    """
+    import shutil
+    import subprocess
+    node = shutil.which('node') or shutil.which('node.exe')
+    if not node:
+        if not quiet:
+            print('  未出 PNG：没找到 node（SVG 本身可直接插 Word 2016+ / LibreOffice）')
+        return False
+    env = dict(os.environ)
+    extra = _node_modules_candidates()
+    if extra:
+        keep = [p for p in [env.get('NODE_PATH')] if p]
+        env['NODE_PATH'] = os.pathsep.join(extra + keep)
+    r = subprocess.run([node, os.path.join(HERE, 'render_svg2png.js'), svg_dir],
+                       capture_output=True, env=env)
+    out = (r.stdout + r.stderr).decode('utf-8', 'replace').strip()
+    if 'not installed' in out:
+        if not quiet:
+            print('  未出 PNG：没装 @resvg/resvg-js —— 需要时先跑一次\n'
+                  '    npm install @resvg/resvg-js --no-audit --no-fund')
+        return False
+    if r.returncode != 0:
+        if not quiet:
+            print('  未出 PNG：渲染失败（%s）'
+                  % (out.splitlines()[-1] if out else '无输出'))
+        return False
+    if not quiet:
+        for line in out.splitlines():
+            print('  ' + line)
+    return True
+
 
 def _leading_spec(argv):
     """把首个位置参数解释为「输入规格」。
@@ -114,6 +177,102 @@ def cmd_scope(argv):
     """以某个实体为中心切出局部子图（大 schema 拆图那一档的机械化实现）。"""
     import scope
     return scope.main(argv)
+
+
+def cmd_entities(argv):
+    """一份规格 → 每个节点一张单体图（单表属性图）。
+
+    每张图里只有**一个**节点（矩形 = 实体 / 菱形 = 联系）和它名下的属性椭圆 ——
+    没有联系、没有别的表。回答的是「这张表由哪些列构成」，适合论文里逐表说明
+    结构；也可以只挑其中一张出来微调（配 `--spec-out` 出规格 JSON，交给
+    `erfigure web` 拖动或 `erfigure detail` 重出图）。
+
+    与 `scope --depth 0` 的分工：那条路要求焦点是**实体**且沿实体图取子图；
+    这条对矩形/菱形一视同仁，恒出「一个节点 + 它的属性」，且能一次出全套。
+    """
+    ap = argparse.ArgumentParser(prog='erfigure entities',
+                                 description='一份规格 → 每个节点一张单体图（单表属性图）')
+    ap.add_argument('spec', help='规格 JSON（局部图格式：nodes + attrs + relations）')
+    ap.add_argument('-o', '--outdir', required=True, help='输出目录')
+    ap.add_argument('--kind', choices=('rect', 'diamond', 'all'), default='rect',
+                    help='出哪些节点：rect=实体（默认）/ diamond=联系 / all=全部')
+    ap.add_argument('--view', choices=('basic', 'full'), default='full',
+                    help='属性档位：basic=只主键 / full=全部属性（默认）')
+    ap.add_argument('--name', choices=('id', 'label'), default='id',
+                    help='文件名取节点 id（默认）还是中文 label（重名自动加编号）')
+    ap.add_argument('--spec-out', action='store_true',
+                    help='同时写出每张图的规格 JSON（可交给 detail / web 复用）')
+    ap.add_argument('--png', action='store_true',
+                    help='顺带栅格化 PNG 到 <outdir>/png/（需 node + @resvg/resvg-js）')
+    ap.add_argument('--quiet', action='store_true', help='只输出路径')
+    a = ap.parse_args(argv)
+
+    import gen_er_detail as D
+    src = D.load_spec(a.spec)
+    outdir = os.path.abspath(a.outdir)
+    os.makedirs(outdir, exist_ok=True)
+
+    picked = [(nid, n) for nid, n in src['nodes'].items()
+              if a.kind == 'all' or n['kind'] == a.kind]
+    if not picked:
+        ap.error('规格里没有 kind=%s 的节点' % a.kind)
+
+    def safe(s):                                  # 只挡文件名层面的非法字符
+        for ch in '\\/:*?"<>|':
+            s = s.replace(ch, '_')
+        return s.strip() or 'node'
+
+    names, used = {}, {}
+    for nid, node in picked:
+        base = safe(nid if a.name == 'id' else (node.get('label') or nid))
+        k = used.get(base, 0)
+        used[base] = k + 1
+        names[nid] = base if not k else '%s-%d' % (base, k + 1)
+
+    rc, skipped, done = 0, [], 0
+    for nid, node in picked:
+        # 单体图 = 一个节点 + 它的属性；坐标一律重排（原图坐标对单张图没有意义）
+        sub = {
+            'nodes': {nid: dict(node)},
+            'attrs': [list(x) for x in src['attrs'] if x[0] == nid],
+            'relations': [],
+            'auto_attrs': True,
+        }
+        sub['nodes'][nid]['cx'] = 0.0
+        sub['nodes'][nid]['cy'] = 0.0
+        D.apply_view(sub, a.view)
+        if not sub['attrs']:                      # 空框没有意义，跳过并如实报告
+            skipped.append(nid)
+            continue
+        placed, failed = D.layout_attrs(sub)
+        svg, chk = D.build(sub)
+        target = os.path.join(outdir, names[nid] + '.svg')
+        with open(target, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(svg)
+        if a.spec_out:
+            with open(os.path.join(outdir, names[nid] + '.spec.json'), 'w',
+                      encoding='utf-8', newline='\n') as f:
+                json.dump({'nodes': sub['nodes'],
+                           'attrs': [list(x) for x in sub['attrs']],
+                           'relations': [], 'W': sub['W'], 'H': sub['H']},
+                          f, ensure_ascii=False, indent=1)
+        hard = any(chk[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru'))
+        rc = rc or (1 if hard else 0)
+        done += 1
+        if not a.quiet:
+            print('%-24s %-8s attrs=%2d size=%dx%d  rect_out=%d  box_overlap=%d  '
+                  'line_cross=%d  line_thru=%d'
+                  % (os.path.basename(target), node.get('label', ''), len(sub['attrs']),
+                     sub['W'], sub['H'], chk['rect_out'], chk['box_overlap'],
+                     chk['line_cross'], chk['line_thru']))
+    if not a.quiet:
+        print('%d 张单体图（view=%s）→ %s' % (done, a.view, outdir))
+        if skipped:
+            print('  跳过 %d 个无属性节点：%s'
+                  % (len(skipped), ', '.join(skipped)))
+    if a.png and done:
+        svg_dir_to_png(outdir, a.quiet)
+    return rc
 
 
 def cmd_web(argv):
@@ -292,6 +451,7 @@ COMMANDS = {
     'detail': (cmd_detail, '规格 → 局部图 SVG（属性椭圆；--view 切档位）'),
     'views': (cmd_views, '一份规格 → 多档视图（global/basic/full；--focus 取局部）'),
     'scope': (cmd_scope, '以某实体为中心切出局部子图'),
+    'entities': (cmd_entities, '一份规格 → 每个节点一张单体图（单表属性图）'),
     'web': (cmd_web, '规格 → 单文件拖拽微调编辑器（离线 HTML）'),
     'from-ddl': (cmd_from_ddl, '建表脚本 → 规格 JSON（+ 可选出图 / 多档视图）'),
     'route': (cmd_route, '规格 → 该走哪一档引擎'),

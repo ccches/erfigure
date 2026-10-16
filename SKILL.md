@@ -1,6 +1,6 @@
 ---
 name: erfigure
-description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），且可按实体切出局部子图并重新布局（`scope --focus`）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检，再导出 PNG（1×~4×，零依赖栅格化）/ SVG / 坐标回灌命令行。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、论文里的数据库设计图。
+description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），可按实体切出局部子图并重新布局（`scope --focus`），也可**每张表单独出一张**（`entities`，图上只有一个框和它自己的字段）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检，再导出 PNG（1×~4×，零依赖栅格化）/ SVG / 坐标回灌命令行。仅需 Python 标准库（PNG 需可选的 node + resvg）。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、单体ER图、每张表一张图、表结构图、论文里的数据库设计图。
 agent_created: true
 ---
 
@@ -18,7 +18,7 @@ erfigure/
 ├─ README.md                   给人类用户的文档
 ├─ layout_policy.json          四档策略 + LLM / 代码职责切分
 ├─ scripts/
-│  ├─ erfigure.py              统一 CLI（gen / detail / views / scope / from-ddl / route / check / web）
+│  ├─ erfigure.py              统一 CLI（gen / detail / views / scope / entities / from-ddl / route / check / web）
 │  ├─ gen_er.py                总图生成器（含四项自检）
 │  ├─ gen_er_detail.py         通用引擎（矩形 / 菱形 / 属性椭圆；--view 切 global/basic/full）
 │  ├─ scope.py                 取局部：以某实体为中心切子图并重新布局
@@ -40,7 +40,7 @@ erfigure/
 │  ├─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
 │  └─ case5-views/             同源四张图：全局 / 基本 / 全属性 / 局部（focus=student）
 └─ tests/
-   ├─ run_tests.py             101 项回归
+   ├─ run_tests.py             113 项回归
    ├─ js-core-runner.js        把 core 跑到命令行（交叉验证用；需 Node，缺则 SKIP）
    ├─ golden.json              产物哈希基线
    └─ fixtures/                通用性夹具 + 枢纽拓扑规格
@@ -55,9 +55,10 @@ erfigure/
      **属性坐标可以留空**，引擎自己排位（见「属性自动排位」）。
 2. **补语义** —— 代码判不出、只有你看得出的东西：中文名、联系动词（「拥有 / 安置 / 触发」）、
    哪些 2 外键表是 m:n 联系、哪些外键是审计字段该排除。写进 `--config`。
-3. **定范围与档位**（最容易被跳过的一步）—— 问清楚：要**整库总图**还是**某个实体的局部图**？
-   总图要不要带属性？答案决定 `--view`（`global` / `basic` / `full`）与 `scope --focus`。
-   拿不准就用 `views` 把三档各出一张给用户挑。
+3. **定范围与档位**（最容易被跳过的一步）—— 问清楚：要**整库总图**、**某个实体的局部图**，
+   还是**每张表各一张**？总图要不要带属性？答案决定 `--view`（`global` / `basic` / `full`）、
+   `scope --focus`，还是 `entities`（逐表一张，论文里讲表结构常用）。拿不准就用 `views`
+   把三档各出一张给用户挑。
 4. **跑生成** —— 上一节里的命令。
 5. **读自检行** —— 四项必须全 0。非 0 就按它指的位置改坐标/改规格后再跑，**不要把坏图交出去**。
 6. **读路由器结论** —— 如果 `from-ddl` 报了档 3（或你手动跑了 `route`），说明这张图**排不动**：
@@ -83,6 +84,9 @@ python scripts/erfigure.py detail detail-spec.json -o detail.svg --view basic
 
 # 只画某个实体周围（局部图；--depth 按实体到实体算跳数）
 python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.json --view full
+
+# 一张表一张图（每张只有一个节点 + 它自己的属性；--png 顺带出位图）
+python scripts/erfigure.py entities spec.json -o singles/ [--kind all] [--name label] [--png]
 
 # 只问档位 / 只看自检（都不落盘，check 可直接进 CI）
 python scripts/erfigure.py route spec.json
@@ -192,6 +196,33 @@ python scripts/erfigure.py scope spec.json --focus course --depth 1 -o local.jso
 菱形只在两端实体都留下时才保留（否则会剩一堆悬空菱形、坐标回落把画布撑虚）。
 `scope` 会把子图规格落盘，想手工微调就改那份 JSON 再重跑。
 
+## 一张表一张图（`erfigure entities`）
+
+每张表单独一张，图上只有那张表的一个框和它的字段 —— 论文里逐表讲结构用的形态。
+它**不落在「深度 × 范围」两轴里**，因为范围恒为「一个节点」。
+
+```bash
+python scripts/erfigure.py entities spec.json -o out/singles \
+  [--kind rect|diamond|all] [--view basic|full] [--name id|label] [--spec-out] [--png]
+```
+
+| 开关 | 作用 |
+|---|---|
+| `--kind` | `rect` 只出实体（默认）/ `diamond` 只出联系 / `all` 全部 |
+| `--view` | `basic` 只画主键 / `full` 全部字段（默认） |
+| `--name` | 文件名取节点 id（默认）或中文 label（重名自动加编号） |
+| `--spec-out` | 同时写出每张图的规格 JSON |
+| `--png` | 顺带栅格化到 `<outdir>/png/`（需 node + `@resvg/resvg-js`） |
+
+**没有属性的节点会跳过并如实报出来**（出出来是个白框，没有意义）—— 所以 `--kind all` 时，
+被折成菱形且没有非外键列的中间表不会出图。
+
+与 `scope --depth 0` 的区别：那条要求焦点是**实体**（沿实体图取子图，只是把邻居数收敛到 0），
+且一次只出一张；`entities` 对矩形/菱形一视同仁，恒出「一个节点 + 它的属性」，能一次出全套。
+
+`--spec-out` 是为**单张回炉**准备的：整套图里只有某一张不顺眼时，拿它那份 JSON 单独
+`erfigure web` 拖，或改完坐标 `erfigure detail` 重出图 —— 实测与原图**逐字节一致**。
+
 ## 属性自动排位（局部图）
 
 属性坐标不必手写。引擎以宿主节点为中心，把它的属性**等角**铺在一圈上，相位扫描挑朝向；
@@ -250,15 +281,15 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
 这种交付时说不清是什么的名字，要正式出图就加 `--stem`。
 
 **输入格式**：`web` 吃的是**局部图规格**（顶层有 `nodes` / `attrs`），即
-`from-ddl --detail` / `scope` 的产物。总图规格（顶层 `entities` / `relations`）不是它的输入 ——
-总图没有属性层，也没有可微调的必要，直接用 `gen` 出。
+`from-ddl --detail` / `scope` / `entities --spec-out` 的产物。总图规格（顶层 `entities` /
+`relations`）不是它的输入 —— 总图没有属性层，也没有可微调的必要，直接用 `gen` 出。
 
 **两条铁律**：
 
 1. **正式交付走「导出坐标 → 命令行重跑」**。编辑器导出的 SVG 与 `erfigure detail`
    在同一坐标下**逐字节一致**（回归里逐案例锁定），来回切不会引入失真。
 2. **几何有两份实现**（Python `gen_er_detail.py` + 浏览器 `webui/erfigure-core.js`），
-   靠回归第 8 组（5 案例 × 3 档 = 15 组）保证**四项自检与 SVG 完全相同**。
+   靠回归第 9 组（5 案例 × 3 档 = 15 组）保证**四项自检与 SVG 完全相同**。
    改任一边的几何常数 / 求交算法，**必须同时改另一边并跑回归**，否则会悄悄分叉。
 
 ## 自检项（全 0 才算通过）
@@ -301,6 +332,8 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
    - 整库出总图：`erfigure detail spec.json --view global -o total.svg`
    - 挑密度高的实体，各自出一张局部详图：
      `erfigure scope spec.json --focus <实体> --depth 1 -o local.json --view full`
+   - 要「一表一图」就 `erfigure entities spec.json -o singles/`（一次出全套，
+     不必逐个 `--focus`）
    - 合起来就是「总图 + 若干分图」。大 schema 论文图本来就是这么画的，不是退而求其次。
      （「挑哪几个实体」仍是语义判断、由你决定；「切出来画不画得下」由脚本保证。）
 3. 若用户坚持要一张全图：如实说明**几何过定**的原因（一个实体框周长 2×(150+54)=408 px，
@@ -359,7 +392,7 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
     这条在 Python（`gen_er_detail.build()`）与浏览器（`erfigure-core.js` 的 `attrKey`）**两边都要一致**。
 13. **几何常数 / 求交算法是「双份」的** —— `gen_er_detail.py` 与 `webui/erfigure-core.js`
     各有一份（`EW=150,EH=54,DW=140,DH=60,AW=120,AH=40`、12 边形逼近椭圆、线段求交等）。
-    改一边不改另一边，编辑器里的自检与命令行就会分叉，而**只有回归第 8 组能发现**。
+    改一边不改另一边，编辑器里的自检与命令行就会分叉，而**只有回归第 9 组能发现**。
     改几何后先跑回归，别靠肉眼比对。
 
 ## 已知取舍
@@ -369,7 +402,10 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
 - 两个审计外键（`*.user_id` 这类）默认不进图 —— 它们是操作人记录，不是业务联系；要在 config 里排除。
 - 宽度按「汉字约 0.53em」估算（宋体经验值）。换非等宽 CJK 字体可能估小导致横向溢出。
 - **编辑器只做「试错」**：`erfigure web` 出的 HTML 不写回规格，导出的坐标 JSON 要回灌
-  `erfigure detail` 才成为正式产物；几何因此有 Python / 浏览器两份，靠回归第 8 组锁死一致。
+  `erfigure detail` 才成为正式产物；几何因此有 Python / 浏览器两份，靠回归第 9 组锁死一致。
+- **单体图的属性太多会密**：`entities` 是「一个节点 + 等角铺一圈」，一个表挂 12~13 个字段时
+  椭圆会绕成一大圈、间距变紧（自检仍全 0，但观感一般）。字段特别多的表可以改用
+  `--view basic` 只画主键，或手工在编辑器里重排。
 - PNG 有两条路：编辑器里的「导出 PNG」是**浏览器端栅格化**，零依赖（顺手用这条）；
   `render_svg2png.js` 走 `@resvg/resvg-js`，适合批处理。后者依赖 resvg 版本、
   **不是确定性产物**，所以不纳入回归基线；前者依赖浏览器字体，同样不进纯 Python 回归
@@ -378,16 +414,20 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 101 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 浏览器几何一致性 / CLI
+python tests/run_tests.py            # 113 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 单体图批量出口 / 浏览器几何一致性 / CLI
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
 改了生成器或示例输入后**一定跑一遍**：`--write` 之前先想清楚「这个字节变化是不是我要的」。
-第 8 组（浏览器几何 ↔ Python 几何一致性）需要 `node`（`webui/erfigure-core.js` 走
+第 9 组（浏览器几何 ↔ Python 几何一致性）需要 `node`（`webui/erfigure-core.js` 走
 `tests/js-core-runner.js` 直跑）；找不到 `node` 会**自动 SKIP**，不影响其余校验。
 
 ## 变更记录
 
+- v0.6.0（2026-10-16）：`erfigure entities` **一张表一张图** —— 每个节点单独出一张
+  （只有一个框 + 它名下的属性）；`--kind` 选实体/联系/全部、`--name label` 用中文名、
+  `--spec-out` 出规格 JSON（可单张回炉到 `web` / `detail`，实测逐字节一致）、
+  `--png` 顺带栅格化；无属性节点跳过并报告。回归 101 → 113 项。
 - v0.5.0（2026-10-16）：编辑器加**导出 PNG**（浏览器端 `SVG → canvas → toBlob`，零依赖离线，
   白底、1×~4×、超上限自动收敛）；`erfigure web --stem`（导出名主干，`--stem` > `--title` > 规格名）；
   回归 99 → 101 项（+2 条静态把关 PNG 出口）。
