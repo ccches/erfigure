@@ -32,13 +32,18 @@
   button{
     font:inherit; padding:5px 11px; border:1px solid var(--line);
     background:#fff; color:var(--ink); border-radius:6px; cursor:pointer;
-    transition:.12s;
+    transition:.12s; white-space:nowrap;
   }
   button:hover:not(:disabled){border-color:#c3cad6; background:#f7f8fa}
   button:active:not(:disabled){background:#eef1f6}
   button:disabled{opacity:.42; cursor:default}
   button.pri{background:var(--accent); border-color:var(--accent); color:#fff}
   button.pri:hover:not(:disabled){background:#1d4ed8; border-color:#1d4ed8}
+  select{
+    font:inherit; padding:5px 6px; border:1px solid var(--line); background:#fff;
+    color:var(--ink); border-radius:6px; cursor:pointer;
+  }
+  select:hover{border-color:#c3cad6}
   .tabs{display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden}
   .tabs button{border:0; border-radius:0; padding:5px 12px; background:#fff}
   .tabs button+button{border-left:1px solid var(--line)}
@@ -69,6 +74,8 @@
   .stat{white-space:nowrap}
   .stat.bad b{color:var(--hard)}
   .stat.warn b{color:var(--soft)}
+  #sMsg{color:var(--accent); white-space:nowrap}
+  #sMsg.err{color:var(--hard)}
   .spacer{flex:1}
   .hint{color:#9aa2b1; white-space:nowrap}
   kbd{
@@ -122,6 +129,13 @@
 
   <div class="grp sep spacer">
     <button class="pri" id="bSvg">导出 SVG</button>
+    <button id="bPng" title="导出 PNG —— 浏览器端栅格化，可直接插 Word / PPT">导出 PNG</button>
+    <select id="pngScale" title="PNG 分辨率倍率（论文插图建议 2× 或 3×）">
+      <option value="1">1×</option>
+      <option value="2" selected>2×</option>
+      <option value="3">3×</option>
+      <option value="4">4×</option>
+    </select>
     <button id="bJson" title="导出坐标 JSON —— 可回灌 erfigure 重新出图">导出坐标</button>
     <button id="bReset">重置</button>
     <button id="bHelp" title="使用说明">?</button>
@@ -141,6 +155,7 @@
   <span class="stat" id="sThr">连线穿框 <b>0</b></span>
   <span class="stat" id="sSize">画布 <b>?</b></span>
   <span class="stat" id="sPick">未选中</span>
+  <span class="stat" id="sMsg"></span>
   <span class="spacer"></span>
   <span class="hint">拖 <b>矩形/菱形</b> 移动节点（属性跟随）· 拖 <b>椭圆</b> 单独移属性 · 空白处拖动画布 · 滚轮缩放</span>
 </div>
@@ -173,6 +188,8 @@
     <h3>怎么把结果带回去</h3>
     <ul>
       <li><b>导出 SVG</b> —— 直接插 Word 用，渲染规则与命令行引擎一致。</li>
+      <li><b>导出 PNG</b> —— 浏览器端把同一张图栅格化（零依赖、离线、不联网），
+          白底，倍率可选 <b>1× ~ 4×</b>（论文插图建议 2× 或 3×），直接插 Word / PPT。</li>
       <li><b>导出坐标</b> —— 得到一份规格 JSON，用
           <code>erfigure detail spec.json -o fig.svg</code> 重出图，即得到与命令行<b>逐字节一致</b>的产物。</li>
     </ul>
@@ -462,14 +479,27 @@
     };
   }
 
-  function download(name, text, mime) {
-    var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
+  function downloadBlob(name, blob) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click();
     document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  function download(name, text, mime) {
+    downloadBlob(name, new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' }));
+  }
+
+  /* 状态栏临时提示：导出可能是异步的（PNG 栅格化），需要给个回声 */
+  var msgTimer = 0;
+  function setMsg(text, isErr) {
+    var el = document.getElementById('sMsg');
+    el.textContent = text || '';
+    el.className = 'stat' + (isErr ? ' err' : '');
+    if (msgTimer) { clearTimeout(msgTimer); msgTimer = 0; }
+    if (text) msgTimer = setTimeout(function () { el.textContent = ''; }, 4000);
   }
 
   function stem() {
@@ -497,6 +527,100 @@
     download(stem() + '.spec.json', JSON.stringify(payload, null, 2), 'application/json');
     S = JSON.parse(bak);
     render();
+  }
+
+  /* ------------------------------------------------ PNG（浏览器端栅格化）
+
+     与 SVG 同源：先按导出口径归一化坐标、拿到同一份 SVG 字符串，再交给浏览器
+     把它画到 canvas 上 —— 零依赖、离线、不联网，不需要 Node / resvg。
+
+     注意：栅格化是异步的（img.onload → canvas.toBlob），所以导出位置的回声
+     走状态栏，而不是同步返回。                                                */
+
+  var PNG_MAX_SIDE = 16000;   // 单边上限（Chrome 单边 65535，留足余量）
+  var PNG_MAX_AREA = 64e6;    // 总面积上限（约 8000×8000，避开各浏览器面积硬顶）
+
+  function dataUrlToBlob(d) {
+    var bin = atob(d.slice(d.indexOf(',') + 1));
+    var u8 = new Uint8Array(bin.length);
+    for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    return new Blob([u8], { type: 'image/png' });
+  }
+
+  /* svg 字符串 → PNG Blob；cb(blob, err)，失败时 err 非空、blob 为 null。 */
+  function svgToPngBlob(svg, W, H, scale, cb) {
+    var url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    var img = new Image();
+    var done = false;
+    function fail(e) { if (done) return; done = true; URL.revokeObjectURL(url); cb(null, e); }
+
+    img.onload = function () {
+      var cv;
+      try {
+        cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(W * scale));
+        cv.height = Math.max(1, Math.round(H * scale));
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = '#ffffff';                     // 白底：插 Word 不会有透明边
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      } catch (e) { return fail(e); }
+
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      try {
+        if (cv.toBlob) {
+          cv.toBlob(function (b) {
+            cb(b, b ? null : new Error('canvas.toBlob 返回空'));
+          }, 'image/png');
+        } else {
+          cb(dataUrlToBlob(cv.toDataURL('image/png')), null);
+        }
+      } catch (e) {
+        // 少数环境下 canvas 会被判定为「被污染」（跨源资源）→ toBlob 抛 SecurityError
+        cb(null, e);
+      }
+    };
+    img.onerror = function () { fail(new Error('浏览器拒绝加载内联 SVG')); };
+    img.src = url;
+  }
+
+  function exportPng() {
+    var want = parseFloat(document.getElementById('pngScale').value) || 2;
+
+    var bak = JSON.stringify(S);
+    var dim = normalizeForExport();
+    var m = C.computeModel(S, view, { W: dim.W, H: dim.H, follow: true });
+    var svg = C.buildSvgDoc(m, dim.W, dim.H);
+    S = JSON.parse(bak);
+    render();
+
+    // 超大倍率会让 canvas 静默失败（白图或空图），先按上限收敛并如实告知
+    var cap = Math.min(PNG_MAX_SIDE / dim.W, PNG_MAX_SIDE / dim.H,
+                       Math.sqrt(PNG_MAX_AREA / (dim.W * dim.H)));
+    var capped = false;
+    var scale = want;
+    if (scale > cap) { scale = Math.max(1, Math.floor(cap * 10) / 10); capped = true; }
+
+    var btn = document.getElementById('bPng');
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '生成中…';
+    setMsg('');
+
+    svgToPngBlob(svg, dim.W, dim.H, scale, function (blob, err) {
+      btn.disabled = false;
+      btn.textContent = label;
+      if (err || !blob) {
+        setMsg('PNG 导出失败：' + (err && err.message ? err.message : '未知原因'), true);
+        return;
+      }
+      downloadBlob(stem() + '.png', blob);
+      setMsg('已导出 PNG —— ' + Math.round(dim.W * scale) + '×' + Math.round(dim.H * scale)
+             + ' px，' + Math.max(1, Math.round(blob.size / 1024)) + ' KB'
+             + (capped ? '（倍率已按画布上限收到 ' + scale + '×）' : ''), false);
+    });
   }
 
   /* ---------------------------------------------------------- 按钮 */
@@ -533,6 +657,7 @@
 
   document.getElementById('bFit').addEventListener('click', fit);
   document.getElementById('bSvg').addEventListener('click', exportSvg);
+  document.getElementById('bPng').addEventListener('click', exportPng);
   document.getElementById('bJson').addEventListener('click', exportJson);
 
   document.getElementById('bReset').addEventListener('click', function () {

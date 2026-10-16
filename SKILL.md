@@ -1,6 +1,6 @@
 ---
 name: erfigure
-description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），且可按实体切出局部子图并重新布局（`scope --focus`）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检、再导出坐标回灌命令行。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、论文里的数据库设计图。
+description: 「E-R 图（实体-联系图，陈氏记号法）」生成器——把实体/联系清单或一份 MySQL 建表脚本变成矢量 E-R 图（矩形=实体、菱形=联系、线上标基数 1/n/m）。同一份 schema 可出多种图：全局（总）图 0 属性、基本图只留主键、局部（分）图全属性（`--view`），且可按实体切出局部子图并重新布局（`scope --focus`）；属性椭圆（主键带下划线、联系自身的属性）坐标可留空自动排位。内置四项几何自检（越界/框重叠/连线交叉/连线穿框）与「直排→求解器→拆图」分档路由器，排不动时会如实告知并给出最可能的原因。还可把规格变成一份单文件离线 HTML（`erfigure web`），在浏览器里拖动微调节点/属性、实时看四项自检，再导出 PNG（1×~4×，零依赖栅格化）/ SVG / 坐标回灌命令行。仅需 Python 标准库。触发词：E-R 图、ER图、实体联系图、实体关系图、数据库E-R图、画E-R图、从建表脚本画图、全局ER图、局部ER图、论文里的数据库设计图。
 agent_created: true
 ---
 
@@ -40,7 +40,7 @@ erfigure/
 │  ├─ case4-global-pk/         全局结构 + 每实体 1 个主键属性（基本 E-R 图）
 │  └─ case5-views/             同源四张图：全局 / 基本 / 全属性 / 局部（focus=student）
 └─ tests/
-   ├─ run_tests.py             99 项回归
+   ├─ run_tests.py             101 项回归
    ├─ js-core-runner.js        把 core 跑到命令行（交叉验证用；需 Node，缺则 SKIP）
    ├─ golden.json              产物哈希基线
    └─ fixtures/                通用性夹具 + 枢纽拓扑规格
@@ -89,7 +89,7 @@ python scripts/erfigure.py route spec.json
 python scripts/erfigure.py check spec.json [--detail] [--view full]
 
 # 拖拽微调：规格 → 单文件离线 HTML 编辑器（双击即用，不需要起服务）
-python scripts/erfigure.py web spec.json -o editor.html [--view full] [--title "标题"]
+python scripts/erfigure.py web spec.json -o editor.html [--view full] [--title "标题"] [--stem "导出文件名"]
 ```
 
 Windows 包装层（自动找解释器 + 顺手渲染 PNG）：
@@ -238,8 +238,16 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
 | 「重排属性」 | 对选中节点或整图重跑自动排位 |
 
 拖动时**实时重算四项自检**并高亮违规：框重叠 / 连线穿框标红，连线交叉标橙。
-`--view` 三档随时切换。导出 **SVG**（直接插 Word）或**坐标 JSON**（回灌
-`erfigure detail spec.json -o fig.svg` 重出图）。
+`--view` 三档随时切换。三条出口：
+
+- **PNG** —— 浏览器端栅格化（`SVG 字符串 → <img> → canvas → toBlob`），
+  **零依赖、离线、不联网**（不需要 Node / resvg）；白底，倍率 **1×~4×**
+  （论文插图建议 2× / 3×），顶到 canvas 面积上限会自动收敛并如实提示。
+- **SVG** —— 矢量、直接插 Word；与命令行同坐标**逐字节一致**。
+- **坐标 JSON** —— 回灌 `erfigure detail spec.json -o fig.svg` 重出图（正式交付走这条）。
+
+**导出文件名主干**：`--stem` > `--title` > 规格文件名。什么都不给会得到 `spec.png`
+这种交付时说不清是什么的名字，要正式出图就加 `--stem`。
 
 **输入格式**：`web` 吃的是**局部图规格**（顶层有 `nodes` / `attrs`），即
 `from-ddl --detail` / `scope` 的产物。总图规格（顶层 `entities` / `relations`）不是它的输入 ——
@@ -362,12 +370,15 @@ python scripts/erfigure.py web spec.json -o editor.html --view full --title "选
 - 宽度按「汉字约 0.53em」估算（宋体经验值）。换非等宽 CJK 字体可能估小导致横向溢出。
 - **编辑器只做「试错」**：`erfigure web` 出的 HTML 不写回规格，导出的坐标 JSON 要回灌
   `erfigure detail` 才成为正式产物；几何因此有 Python / 浏览器两份，靠回归第 8 组锁死一致。
-- PNG 渲染依赖 `@resvg/resvg-js` 的版本，**不是**确定性产物，所以不纳入回归基线。
+- PNG 有两条路：编辑器里的「导出 PNG」是**浏览器端栅格化**，零依赖（顺手用这条）；
+  `render_svg2png.js` 走 `@resvg/resvg-js`，适合批处理。后者依赖 resvg 版本、
+  **不是确定性产物**，所以不纳入回归基线；前者依赖浏览器字体，同样不进纯 Python 回归
+  （像素级验证在无头浏览器里单独做）。
 
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 99 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 浏览器几何一致性 / CLI
+python tests/run_tests.py            # 101 项：确定性 / 产物一致 / 自检 / 导入器 / 路由 / 反向 / 属性自动排位 / 多档视图与取局部 / 浏览器几何一致性 / CLI
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -377,6 +388,9 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 
 ## 变更记录
 
+- v0.5.0（2026-10-16）：编辑器加**导出 PNG**（浏览器端 `SVG → canvas → toBlob`，零依赖离线，
+  白底、1×~4×、超上限自动收敛）；`erfigure web --stem`（导出名主干，`--stem` > `--title` > 规格名）；
+  回归 99 → 101 项（+2 条静态把关 PNG 出口）。
 - v0.4.0（2026-10-15）：`erfigure web` 拖拽微调编辑器 —— 规格 → 单文件离线 HTML，
   浏览器里拖节点 / 属性、实时看四项自检、导出坐标回灌命令行；几何与自检的浏览器实现
   `webui/erfigure-core.js`（含截断/求交等，与 Python 同源）；修 `attr:` 键同名属性串号；

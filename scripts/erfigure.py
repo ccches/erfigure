@@ -31,7 +31,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.4.0'
+__version__ = '0.5.0'
 
 
 # ----------------------------------------------------------------- 子命令实现
@@ -122,8 +122,9 @@ def cmd_web(argv):
     引擎先把坐标全部算好（坐标留空的属性在这里补齐），再把结果注入一份自包含的
     HTML：浏览器里用**同一套几何与四项自检**做实时渲染，因此拖动是零延迟的。
 
-    编辑器里改完有两条出路：
+    编辑器里改完有三条出路：
       · 导出 SVG —— 渲染规则与命令行一致，可直接插 Word；
+      · 导出 PNG —— 浏览器端栅格化（零依赖、离线、不联网），白底，倍率 1×~4×；
       · 导出坐标 JSON —— 回灌 `erfigure detail` 重跑，得到与命令行逐字节一致的产物。
     正式交付建议走后一条：命令行才是唯一渲染源。
     """
@@ -134,6 +135,7 @@ def cmd_web(argv):
     ap.add_argument('--view', choices=('global', 'basic', 'full'), default='full',
                     help='打开时的默认档位（默认 full）')
     ap.add_argument('--title', help='页面标题（默认取规格文件名）')
+    ap.add_argument('--stem', help='导出文件名主干（默认取 --title，否则规格文件名）')
     ap.add_argument('--quiet', action='store_true', help='只输出路径')
     a = ap.parse_args(argv)
 
@@ -157,13 +159,17 @@ def cmd_web(argv):
     with open(core_path, encoding='utf-8') as f:
         core = f.read()
 
+    # 导出文件名主干：--stem > --title > 规格文件名。
+    # 光靠规格文件名会得到 `spec.svg` / `spec.png` 这种交付时说不清是什么的名字。
+    stem = a.stem or a.title or os.path.splitext(os.path.basename(a.spec))[0]
+
     payload = {
         'W': spec['W'], 'H': spec['H'],
         'nodes': spec['nodes'],
         'attrs': [list(x) for x in spec['attrs']],
         'relations': [list(r) for r in spec['relations']],
         'view': a.view,
-        'stem': os.path.splitext(os.path.basename(a.spec))[0],
+        'stem': stem,
     }
     # 内联 JSON 里的 `</` 必须打断，否则会提前闭合 <script>
     blob = json.dumps(payload, ensure_ascii=False).replace('</', '<\\/')
@@ -172,7 +178,6 @@ def cmd_web(argv):
         return (s.replace('&', '&amp;').replace('<', '&lt;')
                  .replace('>', '&gt;').replace('"', '&quot;'))
 
-    stem = payload['stem']
     title = esc_html(a.title or ('E-R 图拖拽编辑器 — %s' % stem))
     sub = esc_html('%d 实体 · %d 联系 · %d 属性' % (n_ent, n_rel, len(spec['attrs'])))
 

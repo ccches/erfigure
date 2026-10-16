@@ -46,7 +46,8 @@ python scripts/erfigure.py route examples/case1-from-ddl/spec.json
 python scripts/erfigure.py check examples/case5-views/spec.json --detail --view full
 
 # ⑧ 打开拖拽编辑器：引擎算完坐标后，在浏览器里拖着微调（单文件、离线、双击即用）
-python scripts/erfigure.py web examples/case5-views/spec.json -o out/editor.html
+#    拖完可导出 PNG（1×~4×，白底）/ SVG / 坐标 JSON —— PNG 也是浏览器端栅格化，零依赖
+python scripts/erfigure.py web examples/case5-views/spec.json -o out/editor.html --stem 选课平台-ER图
 ```
 
 Windows 上有包装脚本，会自己找解释器，并顺手渲染 PNG：
@@ -217,16 +218,27 @@ python scripts/erfigure.py web examples/case5-views/spec.json -o out/editor.html
 | 撤销 | `Ctrl+Z` / `Ctrl+Y`（拖一次记一格，单纯点选不占历史）；方向键微调 1px，`Shift` 10px |
 | 重排属性 | 「重排属性」按钮：选中某节点就只重排它，未选中则整图重跑自动排位 |
 
-**两条出口**
+**三条出口**
 
-- **导出 SVG** —— 直接插 Word。渲染规则与命令行引擎一致（见下）。
+- **导出 PNG** —— 浏览器端把同一张图栅格化（`SVG 字符串 → <img> → canvas → toBlob`），
+  **零依赖、离线、不联网**，不需要装 Node 或 resvg。白底（插 Word 不会有透明边），
+  倍率可选 **1× / 2× / 3× / 4×**（论文插图建议 2× 或 3×），导出后状态栏回显实际像素与体积。
+  倍率顶到浏览器 canvas 上限时会自动收敛并如实提示，而不是给你一张白图。
+- **导出 SVG** —— 矢量、可无损缩放。渲染规则与命令行引擎一致（见下）。
 - **导出坐标** —— 一份规格 JSON，回灌命令行重出图：
 
 ```bash
 python scripts/erfigure.py detail spec.json -o fig.svg     # 与编辑器里看到的一致
 ```
 
-正式交付建议走后一条：**命令行才是唯一渲染源**，编辑器用于试错。
+正式交付建议走最后一条：**命令行才是唯一渲染源**，编辑器用于试错。
+
+导出文件名的取值顺序是 `--stem` > `--title` > 规格文件名。都别给的话，`spec.json` 会导出成
+`spec.png` 这种交付时说不清是什么的名字：
+
+```bash
+python scripts/erfigure.py web spec.json -o out/editor.html --stem 选课平台E-R图
+```
 
 **为什么判定要在浏览器里做**
 
@@ -321,16 +333,23 @@ python scripts/erfigure.py scope examples/case5-views/spec.json \
 | `detail <spec.json> [-o out.svg] [--quiet] [--view global\|basic\|full] [--auto-layout]` | 规格 → 局部图 / 基本图 / 总图（`nodes` / `attrs` 格式） |
 | `views <spec.json> -d DIR [--views global,basic,full] [--stem S] [--focus F] [--depth N]` | 一份规格 → 多档视图各出一张（可先取局部） |
 | `scope <spec.json> --focus F [-o local.json] [--depth N] [--view V] [--svg out.svg]` | 以某实体为中心切出局部子图并重新布局 |
-| `web <spec.json> -o editor.html [--view V] [--title T]` | 规格 → 单文件拖拽微调编辑器（离线 HTML） |
+| `web <spec.json> -o editor.html [--view V] [--title T] [--stem S]` | 规格 → 单文件拖拽微调编辑器（离线 HTML；拖完可导出 PNG / SVG / 坐标） |
 | `from-ddl <schema.sql> -o spec.json [-c cfg.json] [--detail] [--views DIR] [--svg fig.svg] [--gap 280,235] [--margin 155] [--no-route]` | 建表脚本 → 规格（`--detail` 直接出局部图规格；+ 可选出图 / 多档视图） |
 | `route <spec.json>` | 打印档位结论、证据、最可能的原因 |
 | `check <spec.json> [--detail] [--view V]` | 只跑四项自检，不落盘（适合 CI） |
 
 底层脚本也都能单独跑（`--help` 查看）。
 
-## 可选：PNG 预览
+## PNG：两条路
 
-**主产物是 SVG。** PNG 只用于快速预览，需要额外的 Node 依赖：
+**主产物是 SVG。** 想要位图有两条路，按「要不要装东西」选：
+
+| 路线 | 依赖 | 适用 |
+|---|---|---|
+| 编辑器里的「导出 PNG」 | **无** —— 浏览器端栅格化 | 拖完顺手出图，1×~4× 可选、白底 |
+| `node scripts/render_svg2png.js` | `@resvg/resvg-js` | 批处理 / CI 里对一批 SVG 量产 PNG |
+
+命令行这条路：
 
 ```bash
 npm install @resvg/resvg-js --no-audit --no-fund
@@ -342,7 +361,7 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 99 项校验
+python tests/run_tests.py            # 101 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -354,7 +373,9 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 
 最后一组需要 `node`（找不到会自动 SKIP，不影响其余校验）：它把编辑器的几何实现
 `webui/erfigure-core.js` 跑到命令行上，对 5 个案例 × 3 档逐一比对四项自检与 SVG 输出，
-另加一条「故意重叠必须报错」的反向断言 —— 这是「编辑器里的判定与命令行同源」这件事的凭据。
+另加一条「故意重叠必须报错」的反向断言 —— 这是「编辑器里的判定与命令行同源」这件事的凭据；
+编辑器的**单文件自包含**与 **PNG 出口**（canvas 栅格化路径、倍率选择）也在此组静态把关。
+PNG 的像素级验证在无头浏览器里做，不进这套纯 Python 回归。
 
 ## 复现实测数据
 

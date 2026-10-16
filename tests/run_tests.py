@@ -493,6 +493,11 @@ def t_js_parity(tmp):
         check('规格数据已内联进页面', 'erfigure-payload' in html)
         check('页面里含四项自检字段',
               all(k in html for k in keys))
+        # PNG 出口必须是纯浏览器端栅格化（canvas → toBlob），不能依赖任何外部库；
+        # 真正的像素级验证在无头浏览器里做（见 webui/ 的说明），这里只静态把关。
+        check('编辑器含 PNG 导出（canvas 栅格化 + 倍率选择）',
+              ("getContext('2d')" in html) and ('toBlob' in html) and ('pngScale' in html))
+        check('编辑器含 PNG 导出按钮', 'id="bPng"' in html)
 
 
 def t_cli(tmp):
