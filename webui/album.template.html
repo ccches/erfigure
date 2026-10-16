@@ -9,7 +9,7 @@
     --bg:#eef0f4; --panel:#ffffff; --side:#f8fafc; --line:#dfe3ea;
     --ink:#1f2430; --muted:#6b7280; --faint:#9aa3b2;
     --accent:#2563eb; --accent-soft:#eaf0ff;
-    --hard:#dc2626; --ok:#15803d;
+    --hard:#dc2626; --soft:#ea580c; --ok:#15803d;
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
@@ -62,11 +62,12 @@
   .nm{font-weight:500; overflow:hidden; text-overflow:ellipsis}
   .en{color:var(--faint); font-size:11px; font-family:ui-monospace,Consolas,monospace;
       overflow:hidden; text-overflow:ellipsis; flex:1}
+  .en:empty{display:none}                 /* 整体图没有表名，别留一段空位 */
   .ct{color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; flex:0 0 auto}
   .empty{padding:14px; color:var(--faint); font-size:12px}
   .side footer{
     padding:8px 14px; border-top:1px solid var(--line);
-    font-size:11px; color:var(--faint); line-height:1.7;
+    font-size:11px; color:var(--faint); line-height:1.8;
   }
   kbd{
     font:inherit; font-size:10.5px; padding:1px 5px; border:1px solid var(--line);
@@ -76,8 +77,8 @@
   /* ---------------- 主区 ---------------- */
   .main{flex:1; min-width:0; display:flex; flex-direction:column}
   .hd{
-    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
-    padding:10px 18px; background:var(--panel); border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    padding:9px 16px; background:var(--panel); border-bottom:1px solid var(--line);
     box-shadow:0 1px 2px rgba(16,24,40,.04); z-index:5;
   }
   .ttl{min-width:0}
@@ -85,13 +86,22 @@
   .ttl p{margin:3px 0 0; font-size:11.5px; color:var(--muted)}
   .ttl code{font-family:ui-monospace,Consolas,monospace; color:var(--muted)}
   .spacer{flex:1}
-  .tools{display:flex; align-items:center; gap:6px}
+  .tools{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
   button{
     font:inherit; padding:4px 10px; border:1px solid var(--line); background:#fff;
     color:var(--ink); border-radius:6px; cursor:pointer; transition:.12s; white-space:nowrap;
   }
   button:hover:not(:disabled){border-color:#c3cad6; background:#f7f8fa}
+  button:active:not(:disabled){background:#eef1f6}
   button:disabled{opacity:.42; cursor:default}
+  button.pri{background:var(--accent); border-color:var(--accent); color:#fff}
+  button.pri:hover:not(:disabled){background:#1d4ed8; border-color:#1d4ed8}
+  select{
+    font:inherit; padding:4px 5px; border:1px solid var(--line); background:#fff;
+    color:var(--ink); border-radius:6px; cursor:pointer;
+  }
+  .chk{display:flex; align-items:center; gap:5px; color:var(--muted); cursor:pointer; user-select:none}
+  .chk input{margin:0}
   .zval{
     min-width:44px; text-align:right; font-size:11.5px; color:var(--muted);
     font-variant-numeric:tabular-nums;
@@ -106,26 +116,70 @@
   }
   .badge.ok{color:var(--ok); background:#f0fdf4; border-color:#bbf7d0}
   .badge.bad{color:var(--hard); background:#fef2f2; border-color:#fecaca}
+  .badge.mod{color:var(--soft); background:#fff7ed; border-color:#fed7aa}
+  .badge[hidden]{display:none}
 
-  .canvas{flex:1; min-height:0; overflow:auto; display:flex; padding:26px; background:#fbfcfe}
-  .stage{margin:auto; display:flex}
-  .slide{display:flex}
+  /* ---------------- 画布 ---------------- */
+  .canvas{flex:1; min-height:0; position:relative; overflow:hidden; background:#fbfcfe}
+  .canvas::before{                          /* 网格底纹：拖动时能感知位移 */
+    content:""; position:absolute; inset:0; pointer-events:none;
+    background-image:
+      linear-gradient(#e7ebf2 1px, transparent 1px),
+      linear-gradient(90deg,#e7ebf2 1px, transparent 1px);
+    background-size:24px 24px; opacity:.5;
+  }
+  .slide{position:absolute; inset:0}
   .slide[hidden]{display:none}
-  .slide svg{display:block; background:#fff; border-radius:2px;
-             box-shadow:0 1px 2px rgba(16,24,40,.10), 0 10px 30px rgba(16,24,40,.07)}
+  .stage{position:absolute; inset:0; width:100%; height:100%; display:block; cursor:default}
+  .stage.panning{cursor:grabbing}
+  .stage.dragging{cursor:move}
+  .sel{stroke:#2563eb !important; stroke-dasharray:5 3; stroke-width:2 !important}
+  .hit{cursor:move}
+
+  /* ---------------- 状态栏 ---------------- */
+  .status{
+    display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+    padding:6px 16px; background:var(--panel); border-top:1px solid var(--line);
+    font-size:12px; color:var(--muted);
+  }
+  .status b{font-weight:600; color:var(--ink)}
+  .stat{white-space:nowrap}
+  .stat.bad b{color:var(--hard)}
+  .stat.warn b{color:var(--soft)}
+  #sMsg{color:var(--accent); white-space:nowrap}
+  #sMsg.err{color:var(--hard)}
+  .hint{color:#9aa2b1; white-space:nowrap}
+
+  /* ---------------- 帮助浮层 ---------------- */
+  .modal{
+    position:fixed; inset:0; background:rgba(23,28,38,.45);
+    display:none; align-items:center; justify-content:center; z-index:20;
+  }
+  .modal.on{display:flex}
+  .sheet{
+    width:min(680px,92vw); max-height:84vh; overflow:auto; background:#fff;
+    border-radius:12px; padding:22px 24px; box-shadow:0 18px 48px rgba(16,24,40,.24);
+  }
+  .sheet h2{margin:0 0 12px; font-size:16px}
+  .sheet h3{margin:18px 0 6px; font-size:13px; color:var(--muted); font-weight:600}
+  .sheet p,.sheet li{font-size:13px; line-height:1.75}
+  .sheet ul{margin:6px 0; padding-left:20px}
+  .sheet code{background:#f4f6f9; padding:1px 5px; border-radius:4px; font-size:12px}
+  .sheet .close{float:right; margin-top:-4px}
 </style>
 </head>
 <body>
 <aside class="side">
   <header>
-    <h1 id="aTitle">E-R 单体图</h1>
+    <h1 id="aTitle">E-R 图册</h1>
     <p id="aSub"></p>
   </header>
   <div class="find"><input id="q" type="search" placeholder="筛选表名 / 属性…" autocomplete="off"></div>
   <nav id="list"></nav>
   <footer>
     <kbd>↑</kbd> <kbd>↓</kbd> 切换 &nbsp; <kbd>+</kbd> <kbd>−</kbd> 缩放<br>
-    <kbd>0</kbd> 适应窗口 &nbsp; <kbd>1</kbd> 原始大小
+    <kbd>0</kbd> 适应窗口 &nbsp; <kbd>1</kbd> 原始大小 &nbsp; <kbd>/</kbd> 筛选<br>
+    <span style="color:#aab2bf">每张图都能拖 —— 与编辑器同一套几何</span>
   </footer>
 </aside>
 
@@ -136,29 +190,133 @@
       <p id="tSub"></p>
     </div>
     <span class="spacer"></span>
+    <span class="badge" id="tMod" hidden>已修改</span>
     <span class="badge" id="tChk"></span>
-    <div class="zgrp">
-      <button id="zOut" title="缩小 (−)">−</button>
-      <button id="zFit" class="on" title="适应窗口 (0)">适应</button>
-      <button id="zOne" title="原始大小 (1)">100%</button>
-      <button id="zIn" title="放大 (+)">+</button>
+    <div class="tools">
+      <button id="bRelayout" title="把选中元素所在节点的属性重新自动排位（未选中则整图重排）">重排属性</button>
+      <button id="bUndo" title="撤销 Ctrl+Z">撤销</button>
+      <button id="bRedo" title="重做 Ctrl+Y">重做</button>
+      <button id="bReset" title="丢掉这张图的改动，回到自动生成的坐标">重置</button>
+      <div class="zgrp">
+        <button id="zOut" title="缩小 (−)">−</button>
+        <button id="zFit" class="on" title="适应窗口 (0)">适应</button>
+        <button id="zOne" title="原始大小 (1)">100%</button>
+        <button id="zIn" title="放大 (+)">+</button>
+      </div>
+      <span class="zval" id="zVal">100%</span>
+      <label class="chk" title="画布随内容自动扩展（关闭则固定为自动生成的画布，越界会被如实标注）">
+        <input type="checkbox" id="cFollow">跟随内容</label>
+      <button class="pri" id="bSvg" title="把当前这张存成 SVG（未改动时与原文件逐字节一致）">导出 SVG</button>
+      <button id="bPng" title="导出 PNG —— 浏览器端栅格化，可直接插 Word / PPT">导出 PNG</button>
+      <select id="pngScale" title="PNG 分辨率倍率（论文插图建议 2× 或 3×）">
+        <option value="1">1×</option>
+        <option value="2" selected>2×</option>
+        <option value="3">3×</option>
+        <option value="4">4×</option>
+      </select>
+      <button id="bJson" title="导出坐标 JSON —— 可回灌 erfigure 重新出图">导出坐标</button>
+      <button id="bHelp" title="使用说明">?</button>
     </div>
-    <span class="zval" id="zVal">100%</span>
-    <button id="bSvg" title="把当前这张存成 SVG">下载 SVG</button>
   </div>
-  <div class="canvas" id="canvas"><div class="stage" id="stage"></div></div>
+  <div class="canvas" id="canvas"></div>
+  <div class="status">
+    <span class="stat" id="sOut">越界 <b>—</b></span>
+    <span class="stat" id="sOvl">框重叠 <b>0</b></span>
+    <span class="stat" id="sCrs">连线交叉 <b>0</b></span>
+    <span class="stat" id="sThr">连线穿框 <b>0</b></span>
+    <span class="stat" id="sSize">画布 <b>?</b></span>
+    <span class="stat" id="sPick">未选中</span>
+    <span id="sMsg"></span>
+    <span class="spacer"></span>
+    <span class="hint">拖 <b>矩形/菱形</b> 移动节点（属性跟随）· 拖 <b>椭圆</b> 单独移属性 · 空白处拖动画布 · 滚轮缩放 · <b>Shift+方向键</b> 微移</span>
+  </div>
 </main>
 
+<div class="modal" id="help">
+  <div class="sheet">
+    <button class="close" id="bCloseHelp">关闭</button>
+    <h2>这份图册能做什么</h2>
+
+    <h3>它是什么</h3>
+    <p>左边是目录（整体图 + 每张表的单体图），右边是当前这张。每一张都<b>不只是能看</b> ——
+       它是 <code>erfigure</code> 引擎算完坐标后的交互式微调面板，几何与四项自检在浏览器里实时重算，
+       所以每一张都能拖着改。</p>
+
+    <h3>能拖什么</h3>
+    <ul>
+      <li><b>矩形（实体）/ 菱形（联系）</b> —— 整块移动，挂在它身上的属性椭圆按相同位移跟随。</li>
+      <li><b>椭圆（属性）</b> —— 只动自己，用于自动排位不理想时的个别落点微调。</li>
+      <li><b>空白处</b> —— 平移画布；<b>滚轮</b> 缩放；<kbd>Shift</kbd>+<kbd>方向键</kbd> 微移选中元素。</li>
+    </ul>
+
+    <h3>每张图各自独立</h3>
+    <p>在这一张上的改动<b>不会</b>影响其他张，切走再切回来，改动还在。想丢掉就按「重置」。</p>
+
+    <h3>实时自检（判据与命令行 <code>erfigure check</code> 同源）</h3>
+    <ul>
+      <li><b>框重叠</b> / <b>连线穿框</b> —— 硬伤，红色标出</li>
+      <li><b>连线交叉</b> —— 橙色标出，属可读性软伤，规范不禁止</li>
+      <li><b>越界</b> —— 图元超出固定画布；勾选「跟随内容」让画布自动扩展</li>
+    </ul>
+
+    <h3>怎么把结果带回去</h3>
+    <ul>
+      <li><b>导出 SVG</b> —— 没改过的图导出即原文件（逐字节一致）；改过的按当前坐标重画。</li>
+      <li><b>导出 PNG</b> —— 浏览器端把同一张图栅格化（零依赖、离线、不联网），白底，
+          倍率 <b>1× ~ 4×</b>，直接插 Word / PPT。</li>
+      <li><b>导出坐标</b> —— 得到一份规格 JSON，用
+          <code>erfigure detail spec.json -o fig.svg</code> 重出图，即可得到与命令行<b>逐字节一致</b>的产物。</li>
+    </ul>
+    <p style="color:#6b7280">正式交付建议走「导出坐标 → 命令行重跑」这条路：命令行是唯一渲染源，本页用于试错。</p>
+
+    <h3>快捷键</h3>
+    <ul>
+      <li><kbd>↑</kbd> <kbd>↓</kbd> 切换图 &nbsp; <kbd>+</kbd> <kbd>−</kbd> 缩放 &nbsp; <kbd>0</kbd> 适应 &nbsp; <kbd>1</kbd> 原始大小</li>
+      <li><kbd>Shift</kbd>+<kbd>方向键</kbd> 微移选中元素 &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> 撤销 / 重做</li>
+      <li><kbd>/</kbd> 筛选 &nbsp; <kbd>Esc</kbd> 取消选中</li>
+    </ul>
+  </div>
+</div>
+
 <script id="album-data" type="application/json">__ALBUM_PAYLOAD__</script>
+
+<!-- 几何与四项自检：与 scripts/gen_er_detail.py 逐行对照的实现（构建时内联） -->
+<script>/*__ALBUM_CORE__*/</script>
+
 <script>
+/* =====================================================================
+   图册交互层 —— 左侧挑图，右侧编辑。
+
+   每张图在页面上就是一个独立的「编辑器实例」：状态放在 ST[i]，几何与四项
+   自检一律走 ErfigureCore（与 scripts/gen_er_detail.py 同源），所以在这里
+   拖动过的图，导出后与命令行产物仍能对齐。
+
+   与 web 编辑器的差别只有两点：
+     · 默认「不」跟随内容 —— 画布沿用引擎给出的 W×H，初始画面与磁盘上的
+       .svg 完全一致；勾选后才随内容扩展（编辑时更好用）。
+     · 改动按图各自独立保存，切图不丢。
+   ===================================================================== */
 (function () {
+  'use strict';
+
+  var C = window.ErfigureCore;
+  if (!C) { return; }
+
+  var EW = C.EW, EH = C.EH, DW = C.DW, DH = C.DH;
+  var AW = C.AW, AH = C.AH, MARGIN = C.MARGIN;
+
   var D = JSON.parse(document.getElementById('album-data').textContent);
   var ITEMS = D.items || [];
-  var list = document.getElementById('list'), stage = document.getElementById('stage');
-  var canvas = document.getElementById('canvas'), qEl = document.getElementById('q');
+
+  var list = document.getElementById('list');
+  var canvas = document.getElementById('canvas');
+  var qEl = document.getElementById('q');
   var tName = document.getElementById('tName'), tSub = document.getElementById('tSub');
-  var tChk = document.getElementById('tChk'), zVal = document.getElementById('zVal');
-  var cur = -1, z = 1, mode = 'fit', slides = [];
+  var tChk = document.getElementById('tChk'), tMod = document.getElementById('tMod');
+  var zVal = document.getElementById('zVal');
+
+  var cur = -1, mode = 'fit';            // mode: fit | one | free
+  var ST = [], SL = [], SG = [], WD = [], ROWS = [];
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -166,24 +324,227 @@
     });
   }
 
-  document.getElementById('aTitle').textContent = D.title || 'E-R 单体图';
+  document.getElementById('aTitle').textContent = D.title || 'E-R 图册';
   document.getElementById('aSub').textContent = D.sub || '';
-  document.title = D.title || 'E-R 单体图';
+  document.title = D.title || 'E-R 图册';
 
-  /* ---- 预建每一页（切换时零重建，滚动位置各自独立） ---- */
-  ITEMS.forEach(function (it) {
+  /* ---------------------------------------------------- 每张图的状态 */
+
+  /* 从注入的 spec 复制一份可变状态。属性项是数组，必须深拷 —— 编辑器按引用改坐标。 */
+  function cloneSpec(it) {
+    return {
+      nodes: JSON.parse(JSON.stringify(it.spec.nodes)),
+      attrs: it.spec.attrs.map(function (a) { return a.slice(); }),
+      relations: (it.spec.relations || []).map(function (r) { return r.slice(); })
+    };
+  }
+
+  function newState(i) {
+    var it = ITEMS[i];
+    var S = cloneSpec(it);
+    return {
+      S: S, view: it.view || 'full',
+      base: JSON.stringify(S),                 // 初始快照：判定「已修改」与「重置」
+      vp: { s: 1, x: 0, y: 0 },
+      sel: null, undo: [], redo: [], drag: null,
+      follow: false,
+      W: it.W, H: it.H, CW: it.W, CH: it.H,
+      model: null
+    };
+  }
+
+  function stOf(i) {
+    if (!ST[i]) { ST[i] = newState(i); render(i); }
+    return ST[i];
+  }
+
+  function isDirty(st) { return JSON.stringify(st.S) !== st.base; }
+
+  function findAttr(st, owner, name) {
+    for (var i = 0; i < st.S.attrs.length; i++) {
+      if (st.S.attrs[i][0] === owner && st.S.attrs[i][1] === name) return st.S.attrs[i];
+    }
+    return null;
+  }
+
+  /* ---------------------------------------------------- 建 DOM（每项一个 stage） */
+
+  ITEMS.forEach(function (it, i) {
     var d = document.createElement('div');
     d.className = 'slide';
-    d.innerHTML = it.svg;
     d.hidden = true;
-    var svg = d.querySelector('svg');
-    if (svg) { svg.removeAttribute('style'); }
-    stage.appendChild(d);
-    slides.push(d);
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'stage');
+    var g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('class', 'world');
+    svg.appendChild(g);
+    d.appendChild(svg);
+    canvas.appendChild(d);
+    SL.push(d); SG.push(svg); WD.push(g);
+    ST.push(null);
+    bindStage(i, svg);
   });
 
-  /* ---- 侧边栏：整体 / 实体 / 联系 三组 ---- */
-  var rows = [];
+  /* ---------------------------------------------------- 渲染 */
+
+  function render(i) {
+    var st = ST[i];
+    if (!st) return;
+    var sz = C.canvasSize(st.S, st.view, st.follow, st.W, st.H);
+    st.CW = sz[0]; st.CH = sz[1];
+    st.model = C.computeModel(st.S, st.view, { W: st.CW, H: st.CH, follow: st.follow });
+    WD[i].innerHTML = C.renderInner(st.model, {
+      hl: true, W: st.CW, H: st.CH, showCanvasFrame: !st.follow
+    }) + '\n' + hitLayer(st);
+    applyVp(i);
+    if (i === cur) updateHud();
+  }
+
+  function hitLayer(st) {
+    var m = st.model, L = [];
+    Object.keys(m.nodes).forEach(function (nid) {
+      var n = m.nodes[nid];
+      var w = n.kind === 'rect' ? EW : DW, h = n.kind === 'rect' ? EH : DH;
+      var on = st.sel && st.sel.kind === 'node' && st.sel.id === nid;
+      L.push('<rect class="hit ' + (on ? 'sel' : '') + '" data-t="node" data-id="' + esc(nid) +
+             '" x="' + (n.cx - w / 2) + '" y="' + (n.cy - h / 2) + '" width="' + w +
+             '" height="' + h + '" fill="transparent" stroke="none"/>');
+    });
+    // owner / name 分两个属性传，避免拼接分隔符被属性名里的字符撞车
+    m.attrs.forEach(function (a) {
+      var on = st.sel && st.sel.kind === 'attr' && st.sel.name === a[1] && st.sel.owner === a[0];
+      L.push('<ellipse class="hit ' + (on ? 'sel' : '') + '" data-t="attr" data-o="' + esc(a[0]) +
+             '" data-n="' + esc(a[1]) + '" cx="' + a[2] + '" cy="' + a[3] + '" rx="' + (AW / 2) +
+             '" ry="' + (AH / 2) + '" fill="transparent" stroke="none"/>');
+    });
+    return L.join('\n');
+  }
+
+  function applyVp(i) {
+    var st = ST[i];
+    WD[i].setAttribute('transform',
+      'translate(' + st.vp.x + ',' + st.vp.y + ') scale(' + st.vp.s + ')');
+  }
+
+  /* ---------------------------------------------------- 视口 */
+
+  function fit(i) {
+    var st = ST[i];
+    var r = canvas.getBoundingClientRect();
+    var s = Math.min((r.width - 48) / st.CW, (r.height - 48) / st.CH);
+    s = Math.max(0.03, Math.min(6, s));
+    st.vp.s = s;
+    st.vp.x = (r.width - st.CW * s) / 2;
+    st.vp.y = (r.height - st.CH * s) / 2;
+    applyVp(i);
+    if (i === cur) syncZoom();
+  }
+
+  function zoomTo(i, s) {
+    var st = ST[i];
+    var r = canvas.getBoundingClientRect();
+    st.vp.s = s;
+    st.vp.x = (r.width - st.CW * s) / 2;
+    st.vp.y = (r.height - st.CH * s) / 2;
+    applyVp(i);
+    if (i === cur) syncZoom();
+  }
+
+  function syncZoom() {
+    var st = ST[cur];
+    zVal.textContent = st ? Math.round(st.vp.s * 100) + '%' : '—';
+    document.getElementById('zFit').classList.toggle('on', mode === 'fit');
+    document.getElementById('zOne').classList.toggle('on', mode === 'one');
+  }
+
+  /* ---------------------------------------------------- 顶栏 / 状态栏 */
+
+  function updateHud() {
+    var st = ST[cur];
+    if (!st) return;
+    var c = st.model ? st.model.chk : null;
+    tMod.hidden = !isDirty(st);
+    if (c) {
+      var hard = c.rect_out + c.box_overlap + c.line_thru;
+      if (hard) {
+        tChk.className = 'badge bad';
+        tChk.textContent = '⚠ ' + hard + ' 项几何违规';
+      } else {
+        tChk.className = 'badge ok';
+        tChk.textContent = '✓ 四项自检通过';
+      }
+      function set(id, label, n, cls) {
+        var e = document.getElementById(id);
+        e.className = 'stat' + (n > 0 ? ' ' + cls : '');
+        e.innerHTML = label + ' <b>' + n + '</b>';
+      }
+      var eOut = document.getElementById('sOut');
+      if (st.follow) {
+        eOut.className = 'stat';
+        eOut.innerHTML = '越界 <b>—</b>';
+        eOut.title = '画布跟随内容，编辑时该项无意义；导出归一化后恒为 0';
+      } else {
+        set('sOut', '越界', c.rect_out, 'bad');
+        eOut.title = '图元超出固定画布 ' + st.W + '×' + st.H + '；勾选「跟随内容」可让画布自动扩展';
+      }
+      set('sOvl', '框重叠', c.box_overlap, 'bad');
+      set('sCrs', '连线交叉', c.line_cross, 'warn');
+      set('sThr', '连线穿框', c.line_thru, 'bad');
+      document.getElementById('sSize').innerHTML = '画布 <b>' + st.CW + '×' + st.CH + '</b>';
+      document.getElementById('sPick').innerHTML = st.sel
+        ? '选中 <b>' + esc(selLabel(st)) + '</b>' : '未选中';
+    }
+    document.getElementById('bUndo').disabled = !st.undo.length;
+    document.getElementById('bRedo').disabled = !st.redo.length;
+    syncZoom();
+  }
+
+  function selLabel(st) {
+    if (!st.sel) return '';
+    if (st.sel.kind === 'node') {
+      var n = st.S.nodes[st.sel.id];
+      return n ? n.label : st.sel.id;
+    }
+    return st.sel.name;
+  }
+
+  var msgTimer = 0;
+  function setMsg(text, isErr) {
+    var el = document.getElementById('sMsg');
+    el.textContent = text || '';
+    el.className = isErr ? 'err' : '';
+    if (msgTimer) { clearTimeout(msgTimer); msgTimer = 0; }
+    if (text) msgTimer = setTimeout(function () { el.textContent = ''; }, 4000);
+  }
+
+  /* ---------------------------------------------------- 选中 */
+
+  function select(i) {
+    if (i < 0 || i >= ITEMS.length) return;
+    cur = i;
+    SL.forEach(function (s, k) { s.hidden = (k !== i); });
+    stOf(i);
+    var st = ST[i], it = ITEMS[i];
+    tName.textContent = it.label;
+    if (it.kind === 'whole') {
+      tSub.textContent = it.note || '整库';
+    } else {
+      tSub.innerHTML = (it.en ? '<code>' + esc(it.en) + '</code> · ' : '')
+        + it.nattrs + ' 个属性' + (it.kind === 'diamond' ? ' · 联系' : '');
+    }
+    ROWS.forEach(function (el) { el.classList.toggle('on', +el.dataset.i === i); });
+    var on = list.querySelector('.item.on');
+    if (on && on.scrollIntoView) { on.scrollIntoView({ block: 'nearest' }); }
+    if (mode === 'fit' || mode === 'one') {
+      if (mode === 'fit') fit(i); else zoomTo(i, 1);
+    } else {
+      applyVp(i); syncZoom();
+    }
+    updateHud();
+  }
+
+  /* ---------------------------------------------------- 侧边栏 */
+
   [['whole', '整体'], ['rect', '实体表'], ['diamond', '联系']].forEach(function (g) {
     var picks = [];
     ITEMS.forEach(function (it, i) { if (it.kind === g[0]) picks.push(i); });
@@ -207,87 +568,361 @@
         + '<span class="ct">' + right + '</span>';
       el.addEventListener('click', function () { select(i); });
       list.appendChild(el);
-      rows.push(el);
+      ROWS.push(el);
     });
   });
 
-  /* ---- 切换 ---- */
-  function select(i) {
-    if (i < 0 || i >= ITEMS.length) return;
-    cur = i;
-    slides.forEach(function (s, k) { s.hidden = (k !== i); });
-    var it = ITEMS[i];
-    tName.textContent = it.label;
-    if (it.kind === 'whole') {
-      tSub.textContent = it.note || '整库';
-    } else {
-      tSub.innerHTML = '<code>' + esc(it.en) + '</code> · ' + it.nattrs + ' 个属性'
-        + (it.kind === 'diamond' ? ' · 联系' : '');
-    }
-    if (it.hard > 0) {
-      tChk.className = 'badge bad';
-      tChk.textContent = '⚠ ' + it.hard + ' 项几何违规';
-    } else {
-      tChk.className = 'badge ok';
-      tChk.textContent = '✓ 四项自检通过';
-    }
-    rows.forEach(function (el) { el.classList.toggle('on', +el.dataset.i === i); });
-    var on = list.querySelector('.item.on');
-    if (on && on.scrollIntoView) { on.scrollIntoView({ block: 'nearest' }); }
-    canvas.scrollTop = 0; canvas.scrollLeft = 0;
-    if (mode === 'fit') { apply(); }
-    else { mode = 'fit'; syncBtns(); apply(); }
+  /* ---------------------------------------------------- 拖动 */
+
+  function toWorld(i, ev) {
+    var r = SG[i].getBoundingClientRect(), st = ST[i];
+    return [(ev.clientX - r.left - st.vp.x) / st.vp.s,
+            (ev.clientY - r.top - st.vp.y) / st.vp.s];
   }
 
-  /* ---- 缩放 ---- */
-  function syncBtns() {
-    document.getElementById('zFit').classList.toggle('on', mode === 'fit');
-    document.getElementById('zOne').classList.toggle('on', mode === 'one');
+  function snapshot(st) {
+    st.undo.push(JSON.stringify({ S: st.S, view: st.view }));
+    if (st.undo.length > 120) st.undo.shift();
+    st.redo.length = 0;
   }
-  function apply() {
-    var it = ITEMS[cur], el = slides[cur];
-    if (!it || !el) return;
-    var svg = el.querySelector('svg');
-    if (!svg) return;
-    if (mode === 'fit') {
-      var aw = canvas.clientWidth - 52, ah = canvas.clientHeight - 52;
-      z = Math.min(aw / it.W, ah / it.H);
-      z = Math.max(0.08, Math.min(z, 2));        // 小图别撑太大，大图别缩成点
-    } else if (mode === 'one') { z = 1; }
-    svg.setAttribute('width', Math.max(1, Math.round(it.W * z)));
-    svg.setAttribute('height', Math.max(1, Math.round(it.H * z)));
-    zVal.textContent = Math.round(z * 100) + '%';
-  }
-  function setMode(m) { mode = m; if (m === 'fit' || m === 'one') { } syncBtns(); apply(); }
-  function zoom(f) {
-    mode = 'free'; z = Math.max(0.08, Math.min(6, z * f));
-    syncBtns(); apply();
-  }
-  document.getElementById('zFit').addEventListener('click', function () { setMode('fit'); });
-  document.getElementById('zOne').addEventListener('click', function () { setMode('one'); });
-  document.getElementById('zIn').addEventListener('click', function () { zoom(1.25); });
-  document.getElementById('zOut').addEventListener('click', function () { zoom(1 / 1.25); });
 
-  document.getElementById('bSvg').addEventListener('click', function () {
-    var it = ITEMS[cur]; if (!it) return;
-    var blob = new Blob([it.svg], { type: 'image/svg+xml;charset=utf-8' });
-    var url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = (it.file || it.label) + '.svg';
+  function onDown(i, ev) {
+    var st = stOf(i);
+    if (i !== cur) select(i);
+
+    var hitEl = ev.target.closest ? ev.target.closest('.hit') : null;
+    var w = toWorld(i, ev);
+
+    if (hitEl) {
+      var t = hitEl.getAttribute('data-t');
+      if (t === 'node') {
+        var id = hitEl.getAttribute('data-id');
+        st.sel = { kind: 'node', id: id };
+        st.drag = { kind: 'node', id: id,
+                    off: [w[0] - st.S.nodes[id].cx, w[1] - st.S.nodes[id].cy], pending: true };
+      } else {
+        var owner = hitEl.getAttribute('data-o'), name = hitEl.getAttribute('data-n');
+        var a = findAttr(st, owner, name);
+        st.sel = { kind: 'attr', owner: owner, name: name };
+        st.drag = { kind: 'attr', owner: owner, name: name,
+                    off: [w[0] - a[2], w[1] - a[3]], pending: true };
+      }
+      SG[i].classList.add('dragging');
+      try { SG[i].setPointerCapture(ev.pointerId); } catch (e) { /* 合成事件没有捕获 */ }
+      render(i);
+      ev.preventDefault();
+      return;
+    }
+
+    // 空白处 → 平移画布（不进撤销栈：不改变图的内容）
+    st.sel = null;
+    st.drag = { kind: 'pan', start: [ev.clientX, ev.clientY], origin: [st.vp.x, st.vp.y] };
+    SG[i].classList.add('panning');
+    try { SG[i].setPointerCapture(ev.pointerId); } catch (e) { /* 忽略 */ }
+    render(i);
+  }
+
+  function onMove(i, ev) {
+    var st = ST[i];
+    if (!st || !st.drag) return;
+    var drag = st.drag;
+
+    if (drag.kind === 'pan') {
+      st.vp.x = drag.origin[0] + (ev.clientX - drag.start[0]);
+      st.vp.y = drag.origin[1] + (ev.clientY - drag.start[1]);
+      applyVp(i);
+      return;
+    }
+
+    // 只有真的移动了才进撤销栈 —— 单纯点一下选中不该占一格历史
+    if (drag.pending) { snapshot(st); drag.pending = false; }
+
+    var w = toWorld(i, ev);
+    var nx = w[0] - drag.off[0], ny = w[1] - drag.off[1];
+
+    if (drag.kind === 'node') {
+      var n = st.S.nodes[drag.id];
+      var dx = nx - n.cx, dy = ny - n.cy;
+      n.cx = nx; n.cy = ny;
+      st.S.attrs.forEach(function (a) {
+        if (a[0] === drag.id) { a[2] += dx; a[3] += dy; }
+      });
+    } else {
+      var t = findAttr(st, drag.owner, drag.name);
+      if (t) { t[2] = nx; t[3] = ny; }
+    }
+    render(i);
+  }
+
+  function endDrag(i, ev) {
+    var st = ST[i];
+    if (!st || !st.drag) return;
+    try {
+      if (SG[i].hasPointerCapture && SG[i].hasPointerCapture(ev.pointerId)) {
+        SG[i].releasePointerCapture(ev.pointerId);
+      }
+    } catch (e) { /* 忽略 */ }
+    SG[i].classList.remove('dragging', 'panning');
+    st.drag = null;
+  }
+
+  function onWheel(i, ev) {
+    var st = ST[i];
+    ev.preventDefault();
+    var r = SG[i].getBoundingClientRect();
+    var mx = ev.clientX - r.left, my = ev.clientY - r.top;
+    var ns = Math.max(0.03, Math.min(8, st.vp.s * Math.exp(-ev.deltaY * 0.0015)));
+    st.vp.x = mx - (mx - st.vp.x) * (ns / st.vp.s);
+    st.vp.y = my - (my - st.vp.y) * (ns / st.vp.s);
+    st.vp.s = ns;
+    applyVp(i);
+    mode = 'free';
+    if (i === cur) syncZoom();
+  }
+
+  function bindStage(i, svg) {
+    svg.addEventListener('pointerdown', function (ev) { onDown(i, ev); });
+    svg.addEventListener('pointermove', function (ev) { onMove(i, ev); });
+    svg.addEventListener('pointerup', function (ev) { endDrag(i, ev); });
+    svg.addEventListener('pointercancel', function (ev) { endDrag(i, ev); });
+    svg.addEventListener('wheel', function (ev) { onWheel(i, ev); }, { passive: false });
+  }
+
+  /* ---------------------------------------------------- 导出 */
+
+  /* 把内容整体平移到 (MARGIN, MARGIN) 并按包围盒定画布 —— 与命令行产物同口径。
+     只在导出瞬间做一次，编辑过程中的坐标不受影响。 */
+  function normalizeForExport(st) {
+    var b = C.contentBBox(st.S, st.view);
+    var dx = MARGIN - b[0], dy = MARGIN - b[1];
+    Object.keys(st.S.nodes).forEach(function (nid) {
+      st.S.nodes[nid].cx += dx; st.S.nodes[nid].cy += dy;
+    });
+    st.S.attrs.forEach(function (a) { a[2] += dx; a[3] += dy; });
+    return {
+      W: Math.round(b[2] - b[0] + 2 * MARGIN),
+      H: Math.round(b[3] - b[1] + 2 * MARGIN)
+    };
+  }
+
+  function downloadBlob(name, blob) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+  }
+
+  function download(name, text, mime) {
+    downloadBlob(name, new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' }));
+  }
+
+  function stemOf(it) {
+    return String(it.file || it.label || 'er-diagram').replace(/[\\/:*?"<>|]/g, '_');
+  }
+
+  function exportSvg() {
+    var it = ITEMS[cur], st = ST[cur];
+    if (!it || !st) return;
+    if (!isDirty(st)) {          // 没动过 → 直接给原文件，保证与磁盘逐字节一致
+      download(stemOf(it) + '.svg', it.svg, 'image/svg+xml');
+      setMsg('已导出 SVG（未改动，与原文件逐字节一致）');
+      return;
+    }
+    var bak = JSON.stringify(st.S);
+    var dim = normalizeForExport(st);
+    var m = C.computeModel(st.S, st.view, { W: dim.W, H: dim.H, follow: true });
+    download(stemOf(it) + '.svg', C.buildSvgDoc(m, dim.W, dim.H), 'image/svg+xml');
+    st.S = JSON.parse(bak);
+    render(cur);
+    setMsg('已导出 SVG（含你的改动）');
+  }
+
+  function exportJson() {
+    var it = ITEMS[cur], st = ST[cur];
+    if (!it || !st) return;
+    var bak = JSON.stringify(st.S);
+    var dim = normalizeForExport(st);
+    var payload = {
+      W: dim.W, H: dim.H,
+      nodes: st.S.nodes, attrs: st.S.attrs, relations: st.S.relations
+    };
+    download(stemOf(it) + '.spec.json', JSON.stringify(payload, null, 2), 'application/json');
+    st.S = JSON.parse(bak);
+    render(cur);
+    setMsg('已导出坐标 JSON —— 可用 erfigure detail 重出图');
+  }
+
+  /* ------------------------------------------------ PNG（浏览器端栅格化）
+
+     与 SVG 同源：先按导出口径归一化坐标、拿到同一份 SVG 字符串，再交给浏览器
+     把它画到 canvas 上 —— 零依赖、离线、不联网，不需要 Node / resvg。
+
+     注意：栅格化是异步的（img.onload → canvas.toBlob），所以导出位置的回声
+     走状态栏，而不是同步返回。                                                */
+
+  var PNG_MAX_SIDE = 16000;   // 单边上限（Chrome 单边 65535，留足余量）
+  var PNG_MAX_AREA = 64e6;    // 总面积上限（约 8000×8000，避开各浏览器面积硬顶）
+
+  function dataUrlToBlob(d) {
+    var bin = atob(d.slice(d.indexOf(',') + 1));
+    var u8 = new Uint8Array(bin.length);
+    for (var k = 0; k < bin.length; k++) u8[k] = bin.charCodeAt(k);
+    return new Blob([u8], { type: 'image/png' });
+  }
+
+  /* svg 字符串 → PNG Blob；cb(blob, err)，失败时 err 非空、blob 为 null。 */
+  function svgToPngBlob(svg, W, H, scale, cb) {
+    var url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }));
+    var img = new Image();
+    var done = false;
+    function fail(e) { if (done) return; done = true; URL.revokeObjectURL(url); cb(null, e); }
+
+    img.onload = function () {
+      var cv;
+      try {
+        cv = document.createElement('canvas');
+        cv.width = Math.max(1, Math.round(W * scale));
+        cv.height = Math.max(1, Math.round(H * scale));
+        var ctx = cv.getContext('2d');
+        ctx.fillStyle = '#ffffff';                     // 白底：插 Word 不会有透明边
+        ctx.fillRect(0, 0, cv.width, cv.height);
+        ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      } catch (e) { return fail(e); }
+
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      try {
+        if (cv.toBlob) {
+          cv.toBlob(function (b) {
+            cb(b, b ? null : new Error('canvas.toBlob 返回空'));
+          }, 'image/png');
+        } else {
+          cb(dataUrlToBlob(cv.toDataURL('image/png')), null);
+        }
+      } catch (e) {
+        // 少数环境下 canvas 会被判定为「被污染」（跨源资源）→ toBlob 抛 SecurityError
+        cb(null, e);
+      }
+    };
+    img.onerror = function () { fail(new Error('浏览器拒绝加载内联 SVG')); };
+    img.src = url;
+  }
+
+  function exportPng() {
+    var it = ITEMS[cur], st = ST[cur];
+    if (!it || !st) return;
+    var want = parseFloat(document.getElementById('pngScale').value) || 2;
+
+    var bak = JSON.stringify(st.S);
+    var dim = normalizeForExport(st);
+    var m = C.computeModel(st.S, st.view, { W: dim.W, H: dim.H, follow: true });
+    var svg = C.buildSvgDoc(m, dim.W, dim.H);
+    st.S = JSON.parse(bak);
+    render(cur);
+
+    // 超大倍率会让 canvas 静默失败（白图或空图），先按上限收敛并如实告知
+    var cap = Math.min(PNG_MAX_SIDE / dim.W, PNG_MAX_SIDE / dim.H,
+                       Math.sqrt(PNG_MAX_AREA / (dim.W * dim.H)));
+    var capped = false;
+    var scale = want;
+    if (scale > cap) { scale = Math.max(1, Math.floor(cap * 10) / 10); capped = true; }
+
+    var btn = document.getElementById('bPng');
+    var label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = '生成中…';
+    setMsg('');
+
+    svgToPngBlob(svg, dim.W, dim.H, scale, function (blob, err) {
+      btn.disabled = false;
+      btn.textContent = label;
+      if (err || !blob) {
+        setMsg('PNG 导出失败：' + (err && err.message ? err.message : '未知原因'), true);
+        return;
+      }
+      downloadBlob(stemOf(it) + '.png', blob);
+      setMsg('已导出 PNG —— ' + Math.round(dim.W * scale) + '×' + Math.round(dim.H * scale)
+             + ' px，' + Math.max(1, Math.round(blob.size / 1024)) + ' KB'
+             + (capped ? '（倍率已按画布上限收到 ' + scale + '×）' : ''), false);
+    });
+  }
+
+  /* ---------------------------------------------------- 按钮 */
+
+  document.getElementById('bRelayout').addEventListener('click', function () {
+    var st = ST[cur];
+    if (!st) return;
+    snapshot(st);
+    var owners = st.sel ? [st.sel.kind === 'node' ? st.sel.id : st.sel.owner] : null;
+    C.layoutAttrs(st.S, st.view, owners);
+    render(cur);
+    setMsg('已重排' + (owners ? '「' + esc(selLabel(st)) + '」的属性' : '整图属性'));
   });
 
-  /* Ctrl + 滚轮缩放 */
-  canvas.addEventListener('wheel', function (e) {
-    if (!e.ctrlKey && !e.metaKey) return;
-    e.preventDefault();
-    zoom(e.deltaY < 0 ? 1.12 : 1 / 1.12);
-  }, { passive: false });
+  document.getElementById('bUndo').addEventListener('click', function () {
+    var st = ST[cur];
+    if (!st || !st.undo.length) return;
+    st.redo.push(JSON.stringify({ S: st.S, view: st.view }));
+    var o = JSON.parse(st.undo.pop());
+    st.S = o.S; st.view = o.view; st.sel = null;
+    render(cur);
+  });
 
-  /* ---- 筛选 ---- */
+  document.getElementById('bRedo').addEventListener('click', function () {
+    var st = ST[cur];
+    if (!st || !st.redo.length) return;
+    st.undo.push(JSON.stringify({ S: st.S, view: st.view }));
+    var o = JSON.parse(st.redo.pop());
+    st.S = o.S; st.view = o.view; st.sel = null;
+    render(cur);
+  });
+
+  document.getElementById('bReset').addEventListener('click', function () {
+    var st = ST[cur];
+    if (!st) return;
+    st.S = cloneSpec(ITEMS[cur]);
+    st.sel = null; st.undo.length = 0; st.redo.length = 0;
+    mode = 'fit';
+    render(cur);
+    fit(cur);
+    setMsg('已重置为自动生成的坐标');
+  });
+
+  document.getElementById('zFit').addEventListener('click', function () { mode = 'fit'; fit(cur); });
+  document.getElementById('zOne').addEventListener('click', function () { mode = 'one'; zoomTo(cur, 1); });
+  document.getElementById('zIn').addEventListener('click', function () {
+    var st = ST[cur]; if (!st) return;
+    mode = 'free'; zoomTo(cur, Math.min(8, st.vp.s * 1.25));
+  });
+  document.getElementById('zOut').addEventListener('click', function () {
+    var st = ST[cur]; if (!st) return;
+    mode = 'free'; zoomTo(cur, Math.max(0.03, st.vp.s / 1.25));
+  });
+
+  document.getElementById('cFollow').addEventListener('change', function () {
+    var st = ST[cur];
+    if (!st) return;
+    st.follow = this.checked;
+    render(cur);
+    if (mode === 'fit') fit(cur);
+  });
+
+  document.getElementById('bSvg').addEventListener('click', exportSvg);
+  document.getElementById('bPng').addEventListener('click', exportPng);
+  document.getElementById('bJson').addEventListener('click', exportJson);
+
+  var help = document.getElementById('help');
+  document.getElementById('bHelp').addEventListener('click', function () { help.classList.add('on'); });
+  document.getElementById('bCloseHelp').addEventListener('click', function () { help.classList.remove('on'); });
+  help.addEventListener('click', function (ev) { if (ev.target === help) help.classList.remove('on'); });
+
+  /* ---------------------------------------------------- 筛选 */
+
   qEl.addEventListener('input', function () {
     var k = qEl.value.trim().toLowerCase(), hit = 0;
-    rows.forEach(function (el) {
+    ROWS.forEach(function (el) {
       var ok = !k || el.dataset.k.indexOf(k) >= 0;
       el.style.display = ok ? '' : 'none';
       if (ok) hit++;
@@ -305,39 +940,86 @@
     } else if (hit && em) { em.remove(); }
   });
 
-  /* ---- 键盘 ---- */
-  document.addEventListener('keydown', function (e) {
-    if (e.target && e.target.tagName === 'INPUT') {
-      if (e.key === 'Escape') { qEl.value = ''; qEl.dispatchEvent(new Event('input')); qEl.blur(); }
+  /* ---------------------------------------------------- 键盘 */
+
+  var MOVE = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.target && ev.target.tagName === 'INPUT') {
+      if (ev.key === 'Escape') { qEl.value = ''; qEl.dispatchEvent(new Event('input')); qEl.blur(); }
       return;
     }
-    var vis = rows.filter(function (el) { return el.style.display !== 'none'; })
+    var st = ST[cur];
+    var k = ev.key;
+
+    if ((ev.ctrlKey || ev.metaKey) && (k === 'z' || k === 'Z')) {
+      ev.preventDefault();
+      document.getElementById(ev.shiftKey ? 'bRedo' : 'bUndo').click();
+      return;
+    }
+    if ((ev.ctrlKey || ev.metaKey) && (k === 'y' || k === 'Y')) {
+      ev.preventDefault(); document.getElementById('bRedo').click(); return;
+    }
+
+    // Shift+方向键 → 微移选中元素（↑↓ 留给翻页）
+    if (ev.shiftKey && MOVE[k] && st && st.sel) {
+      ev.preventDefault();
+      var s = 1;
+      snapshot(st);
+      if (st.sel.kind === 'node') {
+        var n = st.S.nodes[st.sel.id];
+        n.cx += MOVE[k][0] * s; n.cy += MOVE[k][1] * s;
+        st.S.attrs.forEach(function (a) {
+          if (a[0] === st.sel.id) { a[2] += MOVE[k][0] * s; a[3] += MOVE[k][1] * s; }
+        });
+      } else {
+        var a2 = findAttr(st, st.sel.owner, st.sel.name);
+        if (a2) { a2[2] += MOVE[k][0] * s; a2[3] += MOVE[k][1] * s; }
+      }
+      render(cur);
+      return;
+    }
+
+    var vis = ROWS.filter(function (el) { return el.style.display !== 'none'; })
                   .map(function (el) { return +el.dataset.i; });
     var at = vis.indexOf(cur);
-    if (e.key === 'ArrowDown' || e.key === 'j') {
-      e.preventDefault();
-      select(vis[Math.min(at + 1, vis.length - 1)] !== undefined ? vis[Math.min(at + 1, vis.length - 1)] : cur);
-    } else if (e.key === 'ArrowUp' || e.key === 'k') {
-      e.preventDefault();
+
+    if (k === 'ArrowDown' || k === 'j') {
+      ev.preventDefault();
+      select(vis[Math.min(at + 1, vis.length - 1)] !== undefined
+             ? vis[Math.min(at + 1, vis.length - 1)] : cur);
+    } else if (k === 'ArrowUp' || k === 'k') {
+      ev.preventDefault();
       var p = at <= 0 ? 0 : at - 1;
       select(vis[p] !== undefined ? vis[p] : cur);
-    } else if (e.key === '+' || e.key === '=') { e.preventDefault(); zoom(1.25); }
-    else if (e.key === '-' || e.key === '_') { e.preventDefault(); zoom(1 / 1.25); }
-    else if (e.key === '0') { e.preventDefault(); setMode('fit'); }
-    else if (e.key === '1') { e.preventDefault(); setMode('one'); }
-    else if (e.key === '/') { e.preventDefault(); qEl.focus(); }
+    } else if (k === '+' || k === '=') {
+      ev.preventDefault();
+      if (st) { mode = 'free'; zoomTo(cur, Math.min(8, st.vp.s * 1.25)); }
+    } else if (k === '-' || k === '_') {
+      ev.preventDefault();
+      if (st) { mode = 'free'; zoomTo(cur, Math.max(0.03, st.vp.s / 1.25)); }
+    } else if (k === '0') { ev.preventDefault(); mode = 'fit'; fit(cur); }
+    else if (k === '1') { ev.preventDefault(); mode = 'one'; zoomTo(cur, 1); }
+    else if (k === '/') { ev.preventDefault(); qEl.focus(); }
+    else if (k === 'Escape') {
+      if (st && st.sel) { st.sel = null; render(cur); }
+      if (help.classList.contains('on')) help.classList.remove('on');
+    }
   });
 
-  window.addEventListener('resize', function () { if (mode === 'fit') { apply(); } });
+  window.addEventListener('resize', function () {
+    if (mode === 'fit') fit(cur);
+    else if (mode === 'one') zoomTo(cur, 1);
+  });
 
-  /* ---- 开局：有整体图就先看整体，否则第一张实体表 ---- */
+  /* ---------------------------------------------------- 开局：整体图优先 */
+
   var first = -1;
   for (var i = 0; i < ITEMS.length; i++) { if (ITEMS[i].kind === 'whole') { first = i; break; } }
   if (first < 0) {
     for (var j = 0; j < ITEMS.length; j++) { if (ITEMS[j].kind === 'rect') { first = j; break; } }
   }
   select(first >= 0 ? first : 0);
-  syncBtns();
 })();
 </script>
 </body>

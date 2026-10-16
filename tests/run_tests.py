@@ -514,14 +514,14 @@ def t_entities(tmp):
     check('图册条目带类型 / 标签 / 属性数',
           all(('kind' in it and 'label' in it and 'nattrs' in it) for it in items))
 
-    # 关键：图册只是**查看器**。它里面的 SVG 必须与已经写出的 .svg 逐字节一致 ——
-    # 一旦有人在这里重算几何，图册看到的与交付的就不是同一张图了。
+    # 关键：图册里内联的 svg 必须与已经写出的 .svg 逐字节一致 —— 它既是「未改动
+    # 时导出即原文件」的依据，也是这页与交付产物必须对得上的底线。
     drift = []
     for it in items:
         p = os.path.join(d5, it['file'] + '.svg')
         if not os.path.exists(p) or open(p, encoding='utf-8').read() != it['svg']:
             drift.append(it.get('file'))
-    check('图册里的 SVG 与磁盘产物逐字节一致（查看器不改图）', not drift, str(drift))
+    check('图册里的 SVG 与磁盘产物逐字节一致', not drift, str(drift))
 
     # ---- 整体图与逐表图**融合在同一份图册**里（v0.8.0）----
     check('图册最前是「整体图」', bool(items) and items[0].get('kind') == 'whole',
@@ -577,8 +577,45 @@ def t_entities(tmp):
                    'src="//' in html)))
     for token, desc in (('id="q"', '筛选框'), ('zFit', '适应窗口'),
                         ('ArrowDown', '键盘翻页'), ('album-data', '内联数据'),
-                        ('id="stage"', '图册画布'), ("'whole'", '整体分组')):
+                        ('id="canvas"', '图册画布'), ("'whole'", '整体分组'),
+                        ('ErfigureCore', '内联几何实现'), ('data-t="node"', '节点命中层'),
+                        ('bUndo', '撤销'), ('cFollow', '画布跟随'),
+                        ('bPng', '导出 PNG'), ('pngScale', 'PNG 倍率'),
+                        ('bJson', '导出坐标')):
         check('图册含%s' % desc, token in html)
+
+    # ---- v0.9.0：图册里的每一张都能拖 ----
+    # 页面用内联的几何实现（webui/erfigure-core.js）+ 每项自己的 spec 把同一张图
+    # 重画一遍 —— 拖动改的就是 spec 里的坐标。所以「core 用 spec 画出来的」必须与
+    # 「磁盘上那份 svg」逐字节相同，否则初始画面、导出产物与命令行三者口径会漂。
+    check('图册每一项都带几何数据（spec + view）',
+          all(('spec' in it and 'view' in it) for it in items),
+          str([it.get('file') for it in items if 'spec' not in it or 'view' not in it]))
+    check('spec 里带节点与属性坐标（拖得动的前提）',
+          all(('nodes' in it['spec'] and 'attrs' in it['spec'])
+              for it in items if 'spec' in it))
+
+    node = find_node()
+    if not node:
+        print('  SKIP 未找到 node —— 跳过「spec 重画 == 磁盘 SVG」这层证明')
+    else:
+        bad_render = []
+        for it in items:
+            if 'spec' not in it or 'svg' not in it:
+                continue
+            p = os.path.join(tmp, 'alb-spec.json')
+            with open(p, 'w', encoding='utf-8', newline='\n') as f:
+                json.dump({'W': it['W'], 'H': it['H'],
+                           'nodes': it['spec']['nodes'],
+                           'attrs': it['spec']['attrs'],
+                           'relations': it['spec']['relations']},
+                          f, ensure_ascii=False)
+            r = subprocess.run([node, JS_RUNNER, p, 'svg', it.get('view') or 'full'],
+                               capture_output=True, cwd=ROOT)
+            if r.stdout.decode('utf-8', 'replace') != it['svg']:
+                bad_render.append(it.get('file'))
+        check('图册用 spec 重画的 SVG 与磁盘产物逐字节一致（%d 张）' % len(items),
+              not bad_render, str(bad_render))
 
 
 def t_js_parity(tmp):

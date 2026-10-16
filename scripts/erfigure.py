@@ -33,7 +33,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.8.0'
+__version__ = '0.9.0'
 
 
 # ----------------------------------------------------------------- 子命令实现
@@ -186,23 +186,35 @@ def _esc_html(s):
 
 
 def build_album(items, title, sub, out, quiet=False):
-    """把若干张 SVG 合成一份「左侧目录 / 右侧大图」的离线图册（单文件 HTML）。
+    """把若干张图合成一份「左侧目录 / 右侧大图」的离线图册（单文件 HTML）。
 
     每张图预置在页面里，切换零重建；支持筛选、键盘翻页与缩放。
-    图册只是**查看器** —— 它不重算几何，SVG 逐字节来自已经写出的产物，
-    所以图册里看到的和单独打开 .svg 完全一致。
+
+    图册里的每一张**都能拖**：模板会内联 webui/erfigure-core.js（与
+    scripts/gen_er_detail.py 逐行对照的那份几何实现），每项再带上自己的
+    几何数据（items[i]['spec']），于是「查看」与「微调」是同一个页面 ——
+    拖着改完可以直接导出 SVG / PNG / 坐标。每张图的改动各自独立。
+
+    数据来源仍是已经写出的产物：`items[i]['svg']` 是磁盘上那份 .svg 的字节
+    （未改动时导出即原文件），`items[i]['spec']` 是生成它的那套坐标。
+    两者在回归里互相锚定（core 用 spec 重画的 SVG 必须与 svg 字段逐字节相同）。
     """
-    tpl_path = os.path.normpath(os.path.join(HERE, os.pardir, 'webui',
-                                             'album.template.html'))
-    if not os.path.exists(tpl_path):
-        sys.stderr.write('找不到图册模板：%s\n' % tpl_path)
-        return 0
+    ui_dir = os.path.normpath(os.path.join(HERE, os.pardir, 'webui'))
+    tpl_path = os.path.join(ui_dir, 'album.template.html')
+    core_path = os.path.join(ui_dir, 'erfigure-core.js')
+    for p in (tpl_path, core_path):
+        if not os.path.exists(p):
+            sys.stderr.write('找不到图册资源：%s\n' % p)
+            return 0
     with open(tpl_path, encoding='utf-8') as f:
         tpl = f.read()
+    with open(core_path, encoding='utf-8') as f:
+        core = f.read()
     payload = {'title': title, 'sub': sub, 'items': items}
     # 内联 JSON 里的 `</` 必须打断，否则会提前闭合 <script>
     blob = json.dumps(payload, ensure_ascii=False).replace('</', '<\\/')
-    html = (tpl.replace('__ALBUM_PAYLOAD__', blob)
+    html = (tpl.replace('/*__ALBUM_CORE__*/', core)
+               .replace('__ALBUM_PAYLOAD__', blob)
                .replace('__ALBUM_TITLE__', _esc_html(title)))
     out = os.path.abspath(out)
     parent = os.path.dirname(out)
@@ -212,7 +224,7 @@ def build_album(items, title, sub, out, quiet=False):
         f.write(html)
     size = os.path.getsize(out)
     if not quiet:
-        print('图册 %d 张 → %s  %d KB  （左侧挑表，右侧看大图）'
+        print('图册 %d 张 → %s  %d KB  （左侧挑表，右侧可拖可导出）'
               % (len(items), out, size // 1024))
     return size
 
@@ -257,8 +269,9 @@ def cmd_entities(argv):
     这条对矩形/菱形一视同仁，恒出「一个节点 + 它的属性」，且能一次出全套。
 
     加 `--html` 还会合成一份**图册页面**（单文件离线 HTML）：左侧列全部表、
-    右侧看大图，可筛选 / 键盘翻页 / 缩放。图册只是查看器 —— 它复用的是同一批
-    SVG 字节，不重算几何。给不装工具的人看正好。
+    右侧看大图，可筛选 / 键盘翻页 / 缩放。**每张图都能拖** —— 页面里内联了
+    与命令行同源的几何实现，所以整体图和每一张单体图都是一个小编辑器，改完
+    直接导出 SVG / PNG / 坐标；各张图的改动互相独立。
 
     出图册时（`--whole auto`，默认）会**额外带一张「整体图」放在图册最前** ——
     全库一张，默认取 `global` 档（无属性的总图），于是「整体 → 逐表」在一份
@@ -282,7 +295,8 @@ def cmd_entities(argv):
                     help='顺带栅格化 PNG 到 <outdir>/png/（需 node + @resvg/resvg-js）')
     ap.add_argument('--html', metavar='FILE',
                     help='顺带出一份图册页面（单文件离线 HTML）：左侧列全部表，'
-                         '点哪张看哪张，可筛选 / 键盘翻页 / 缩放')
+                         '点哪张看哪张，可筛选 / 键盘翻页 / 缩放；每张图都能拖动'
+                         '微调并导出 SVG / PNG / 坐标')
     ap.add_argument('--whole', choices=('auto', 'off', 'global', 'basic', 'full'),
                     default='auto',
                     help='图册最前那张「整体图」的属性档位：auto=出图册时用 global'
@@ -336,7 +350,7 @@ def cmd_entities(argv):
         w_labels = {'global': '整体总图', 'basic': '整体基本图', 'full': '整体全属性图'}
         album.append({
             'id': '__whole__',
-            'en': '全部表',
+            'en': '',
             'label': w_labels[whole_mode],
             'kind': 'whole',
             'nattrs': len(spec_w['attrs']),
@@ -346,6 +360,11 @@ def cmd_entities(argv):
             'hard': hard_w,
             'note': '整库 · %d 实体 · %d 联系 · 属性档位 %s'
                     % (n_e, n_r, whole_mode),
+            # 页面里靠这份坐标把同一张图重画一遍（可拖动微调）；与 svg 字段同源
+            'spec': {'nodes': spec_w['nodes'],
+                     'attrs': [list(x) for x in spec_w['attrs']],
+                     'relations': [list(r) for r in spec_w['relations']]},
+            'view': whole_mode,
         })
         if not a.quiet:
             print('%-24s %-8s attrs=%2d size=%dx%d  rect_out=%d  box_overlap=%d  '
@@ -396,6 +415,10 @@ def cmd_entities(argv):
                 'W': sub['W'], 'H': sub['H'],
                 'hard': sum(1 for k in ('rect_out', 'box_overlap',
                                         'line_cross', 'line_thru') if chk[k]),
+                'spec': {'nodes': sub['nodes'],
+                         'attrs': [list(x) for x in sub['attrs']],
+                         'relations': []},
+                'view': a.view,
             })
         if not a.quiet:
             print('%-24s %-8s attrs=%2d size=%dx%d  rect_out=%d  box_overlap=%d  '
