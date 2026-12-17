@@ -1,5 +1,8 @@
 # erfigure — 中文 E-R 图生成器（陈氏记号法）
 
+[![tests](https://github.com/ccches/erfigure/actions/workflows/tests.yml/badge.svg)](https://github.com/ccches/erfigure/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 把「实体 + 联系」的清单，或一份 MySQL 建表脚本，一键生成**矢量 E-R 图**（SVG）：矩形 = 实体、菱形 = 联系、连线上标注基数（1 / n / m）。同一份 schema 可以出**多种图**——全局（总）E-R 图 / 基本 E-R 图 / 局部（分）E-R 图，属性深度与图的范围两个维度可自由组合。零强制依赖。
 
 Turn a table list — or a raw `CREATE TABLE` script — into a clean SVG entity-relationship diagram (Chen notation), with a router that decides how hard the layout problem is and says so out loud.
@@ -446,9 +449,11 @@ python scripts/erfigure.py entities spec.json -o out/singles --kind all --name l
 命令行这条路：
 
 ```bash
-npm install @resvg/resvg-js --no-audit --no-fund
+npm install                                   # 只装一个可选依赖 @resvg/resvg-js
 node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ```
+
+`package.json` 里 `@resvg/resvg-js` 写在 `optionalDependencies` —— 装不上也不影响主流程。
 
 没有 Node 也能用：`render_svg2png.js` 会打印一句提示并**正常退出（code 0）**，不污染构建流程。
 

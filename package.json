@@ -1,0 +1,16 @@
+{
+  "name": "erfigure",
+  "version": "0.9.3",
+  "description": "把实体/联系清单或 MySQL 建表脚本变成矢量 E-R 图（陈氏记号法）。主产物是 SVG，PNG 栅格化是可选项。",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "png": "node scripts/render_svg2png.js"
+  },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
+  },
+  "engines": {
+    "node": ">=16"
+  }
+}

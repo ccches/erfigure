@@ -1,0 +1,29 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # 纯标准库，无 pip 依赖。node 只用于「浏览器几何 ↔ Python 几何」交叉验证，
+      # 找不到时那组会 SKIP —— CI 里必须装上，否则少一层证明。
+      - name: Run regression (149 checks)
+        run: python tests/run_tests.py
