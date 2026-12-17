@@ -11,7 +11,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.8", "3.11", "3.13"]
+        # 3.8 已 EOL，actions/setup-python 在 ubuntu-latest (24.04) 上不再提供预编译包，
+        # 装不上解释器整个 job 就失败（测试根本不会跑）。3.9 是当前能拿到的最老版本。
+        python-version: ["3.9", "3.11", "3.13"]
     steps:
       - uses: actions/checkout@v4
 
