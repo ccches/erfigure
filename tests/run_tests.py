@@ -382,6 +382,35 @@ def t_views(golden, tmp):
                        '--focus', 'lesson', '--depth', '1', '--views', 'global,full'])
     check('--focus 与 --views 叠加可用', rc == 0, log.strip()[-300:])
 
+    # gen（总图渲染器）与 detail --view global（通用引擎 0 属性档）是两套独立实现，
+    # 但**同一套坐标下必须逐字节一致** —— 此前没有任何断言守着这条，两边各自演化
+    # 就会悄悄分叉（表现为「总图走 gen、图册走 detail」交出去的两张图差几个像素）。
+    # 注意：这里刻意用 case1 的全精度坐标升格，而不是直接拿 case5（它的坐标被
+    # ddl_to_spec 的 round(x, 1) 截过一位小数，比全精度差 0.1px，那是规格精度差异
+    # 而非渲染分叉，别把它误当成 bug）。
+    import gen_er as G
+    with open(os.path.join(case1, 'spec.json'), encoding='utf-8') as f:
+        tot = json.load(f)
+    lifted = {'W': tot['W'], 'H': tot['H'], 'nodes': {}, 'attrs': [], 'relations': []}
+    for eid, label, table, cx, cy in tot['entities']:
+        lifted['nodes'][eid] = dict(kind='rect', label=label, sub=table, cx=cx, cy=cy)
+    for i, (label, a, b, rx, ry, ca, cb) in enumerate(tot['relations']):
+        rid = 'rel%d' % i
+        lifted['nodes'][rid] = dict(kind='diamond', label=label, cx=rx, cy=ry)
+        lifted['relations'].append((rid, a, b, ca, cb))
+    D.apply_view(lifted, 'global')
+    svg_detail, chk_detail = D.build(lifted)
+    G.load_spec(os.path.join(case1, 'spec.json'))
+    svg_gen, chk_gen = G.build()
+    check('gen 与 detail --view global 在同一坐标下 SVG 逐字节一致',
+          svg_gen == svg_detail,
+          'gen %dB vs detail %dB' % (len(svg_gen.encode()), len(svg_detail.encode())))
+    check('gen 与 detail --view global 四项自检结论一致',
+          all(chk_gen[k] == chk_detail[k]
+              for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')),
+          '%s vs %s' % ({k: chk_gen[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')},
+                        {k: chk_detail[k] for k in ('rect_out', 'box_overlap', 'line_cross', 'line_thru')}))
+
 
 JS_RUNNER = os.path.join(HERE, 'js-core-runner.js')
 
@@ -514,14 +543,33 @@ def t_entities(tmp):
     check('图册条目带类型 / 标签 / 属性数',
           all(('kind' in it and 'label' in it and 'nattrs' in it) for it in items))
 
-    # 关键：图册里内联的 svg 必须与已经写出的 .svg 逐字节一致 —— 它既是「未改动
-    # 时导出即原文件」的依据，也是这页与交付产物必须对得上的底线。
+    # 关键：页面里的 spec 必须能用内联的 core 重画出与磁盘 .svg 逐字节相同的产物。
+    # payload 不再内嵌 svg 全文（实测占 69% 体积，纯冗余）—— 未改动时导出走的就是
+    # 这条重建路径，所以这条断言同时是「导出即原文件」的依据。
+    node = find_node()
     drift = []
-    for it in items:
-        p = os.path.join(d5, it['file'] + '.svg')
-        if not os.path.exists(p) or open(p, encoding='utf-8').read() != it['svg']:
-            drift.append(it.get('file'))
-    check('图册里的 SVG 与磁盘产物逐字节一致', not drift, str(drift))
+    if node:
+        for it in items:
+            p = os.path.join(d5, it['file'] + '.svg')
+            if not os.path.exists(p):
+                drift.append(it.get('file'))
+                continue
+            sp = os.path.join(tmp, 'album-%s.json' % it.get('file', 'x'))
+            with open(sp, 'w', encoding='utf-8', newline='\n') as f:
+                json.dump({'nodes': it['spec']['nodes'], 'attrs': it['spec']['attrs'],
+                           'relations': it['spec'].get('relations', []),
+                           'W': it['W'], 'H': it['H']}, f, ensure_ascii=False)
+            r = subprocess.run([node, JS_RUNNER, sp, 'svg', it.get('view', 'full')],
+                               capture_output=True, cwd=ROOT)
+            got_svg = r.stdout.decode('utf-8') if r.returncode == 0 else ''
+            if got_svg != open(p, encoding='utf-8').read():
+                drift.append(it.get('file'))
+        check('页面 spec 经 core 重建的 SVG 与磁盘产物逐字节一致', not drift, str(drift))
+    else:
+        print('  SKIP 未找到 node —— 跳过图册重建一致性校验')
+    check('payload 不再内嵌 svg 全文（改为按 spec 重建）',
+          all('svg' not in it for it in items),
+          str([it.get('file') for it in items if 'svg' in it]))
 
     # ---- 整体图与逐表图**融合在同一份图册**里（v0.8.0）----
     check('图册最前是「整体图」', bool(items) and items[0].get('kind') == 'whole',
@@ -538,7 +586,9 @@ def t_entities(tmp):
     dw = os.path.join(tmp, 'whole-global.svg')
     run_cli(['detail', case5, '--view', 'global', '-o', dw, '--quiet'])
     check('整体图与 detail --view global 逐字节一致',
-          os.path.exists(dw) and open(dw, encoding='utf-8').read() == whole.get('svg'))
+          os.path.exists(dw)
+          and open(dw, encoding='utf-8').read()
+              == open(os.path.join(d5, wf + '.svg'), encoding='utf-8').read())
 
     d6 = os.path.join(tmp, 'ent6')
     alb6 = os.path.join(tmp, 'album6.html')
@@ -584,6 +634,17 @@ def t_entities(tmp):
                         ('bJson', '导出坐标')):
         check('图册含%s' % desc, token in html)
 
+    # ---- v0.9.3：导出不能只在「脚本自动点 <a download>」这一条路上走 ----
+    # 页面被嵌在预览面板 / iframe 里时，浏览器不认脚本发起的 download，那次点击会
+    # 退化成「跳转到 blob: 链接」并被宿主丢给系统（Windows 弹「获取打开此 blob:
+    # 链接的应用」）。所以必须有「嵌在框里 → 走保存面板」这条分支。
+    check('图册含保存面板（嵌在预览面板里时的兜底）',
+          ('id="save"' in html) and ('id="bSaveFile"' in html)
+          and ('id="bSaveCopy"' in html))
+    check('图册导出先判环境再决定自动下载还是弹面板',
+          ('function framed()' in html) and ('canAutoDownload()' in html)
+          and ('openSavePanel(' in html))
+
     # ---- v0.9.0：图册里的每一张都能拖 ----
     # 页面用内联的几何实现（webui/erfigure-core.js）+ 每项自己的 spec 把同一张图
     # 重画一遍 —— 拖动改的就是 spec 里的坐标。所以「core 用 spec 画出来的」必须与
@@ -595,27 +656,8 @@ def t_entities(tmp):
           all(('nodes' in it['spec'] and 'attrs' in it['spec'])
               for it in items if 'spec' in it))
 
-    node = find_node()
-    if not node:
-        print('  SKIP 未找到 node —— 跳过「spec 重画 == 磁盘 SVG」这层证明')
-    else:
-        bad_render = []
-        for it in items:
-            if 'spec' not in it or 'svg' not in it:
-                continue
-            p = os.path.join(tmp, 'alb-spec.json')
-            with open(p, 'w', encoding='utf-8', newline='\n') as f:
-                json.dump({'W': it['W'], 'H': it['H'],
-                           'nodes': it['spec']['nodes'],
-                           'attrs': it['spec']['attrs'],
-                           'relations': it['spec']['relations']},
-                          f, ensure_ascii=False)
-            r = subprocess.run([node, JS_RUNNER, p, 'svg', it.get('view') or 'full'],
-                               capture_output=True, cwd=ROOT)
-            if r.stdout.decode('utf-8', 'replace') != it['svg']:
-                bad_render.append(it.get('file'))
-        check('图册用 spec 重画的 SVG 与磁盘产物逐字节一致（%d 张）' % len(items),
-              not bad_render, str(bad_render))
+    # 「core 用 spec 重画 == 磁盘 SVG」这条断言已上移到本组前面（与「payload 不再
+    # 内嵌 svg 全文」一起），这里不再重复跑一遍 —— 26 张图各起一次 node 不便宜。
 
 
 def t_js_parity(tmp):
@@ -700,6 +742,10 @@ def t_js_parity(tmp):
         check('编辑器含 PNG 导出（canvas 栅格化 + 倍率选择）',
               ("getContext('2d')" in html) and ('toBlob' in html) and ('pngScale' in html))
         check('编辑器含 PNG 导出按钮', 'id="bPng"' in html)
+        # 同图册：编辑器也会被嵌进预览面板，导出必须有保存面板这条兜底分支
+        check('编辑器含保存面板（嵌在预览面板里时的兜底）',
+              ('id="save"' in html) and ('id="bSaveFile"' in html)
+              and ('function framed()' in html) and ('openSavePanel(' in html))
 
 
 def t_cli(tmp):

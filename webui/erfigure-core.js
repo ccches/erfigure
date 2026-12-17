@@ -25,13 +25,35 @@
   // ---------------------------------------------------------- 几何常量
   var EW = 150, EH = 54;      // 实体矩形
   var DW = 140, DH = 60;      // 联系菱形
-  var AW = 120, AH = 40;      // 属性椭圆
+  var AW = 120, AH = 40;      // 属性椭圆（宽度下限；实际宽度见 attrW）
   var SW = 1.2;               // 线宽
   var FONT = 'SimSun, 宋体, serif';
   var ATTR_PHASES = 24;       // 自动排位的相位采样数
   var MARGIN = 24;            // 画布留白（与 layout_attrs 的 margin 同值）
+  var ATTR_FS = 15;           // 属性文字字号（与渲染里 font-size="15" 同源）
+  var ATTR_PAD = 24;          // 文字两侧留白
 
   function f1(n) { return (+n).toFixed(1); }
+
+  // 与 gen_er_detail.py 的 text_w / attr_w 逐行对照 —— 改一处必须改两处，
+  // 回归第 9 组（浏览器几何 ↔ Python 几何一致性）会抓出不一致。
+  function textW(s) {
+    var w = 0;
+    String(s).split('').forEach(function (ch) {
+      var c = ch.charCodeAt(0);
+      // CJK / 全角按 1.0em，其余按 0.55em（与 Python 的 east_asian_width 同口径）
+      var wide = (c >= 0x1100 && c <= 0x115F) || (c >= 0x2E80 && c <= 0xA4CF) ||
+                 (c >= 0xAC00 && c <= 0xD7A3) || (c >= 0xF900 && c <= 0xFAFF) ||
+                 (c >= 0xFE30 && c <= 0xFE6F) || (c >= 0xFF00 && c <= 0xFF60) ||
+                 (c >= 0xFFE0 && c <= 0xFFE6);
+      w += ATTR_FS * (wide ? 1.0 : 0.55);
+    });
+    return w;
+  }
+
+  function attrW(name) {
+    return Math.max(AW, Math.ceil(textW(name) + ATTR_PAD));
+  }
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -207,7 +229,7 @@
     normalize(state);
     var polys = [];
     Object.keys(state.nodes).forEach(function (nid) { polys.push(nodeBox(state.nodes[nid])); });
-    activeAttrs(state, view).forEach(function (a) { polys.push(ellipseBox(a[2], a[3], AW, AH)); });
+    activeAttrs(state, view).forEach(function (a) { polys.push(ellipseBox(a[2], a[3], attrW(a[1]), AH)); });
     var xs = [], ys = [];
     polys.forEach(function (p) { var b = aabb(p); xs.push(b[0], b[2]); ys.push(b[1], b[3]); });
     return [Math.min.apply(null, xs), Math.min.apply(null, ys),
@@ -254,7 +276,7 @@
       var owner = a[0], cx = a[2], cy = a[3];
       var o = nodes[owner];
       var op = edgePoint(o, cx, cy);
-      var ap = ellipseEdge(cx, cy, AW, AH, o.cx, o.cy);
+      var ap = ellipseEdge(cx, cy, attrW(a[1]), AH, o.cx, o.cy);
       lines.push({ p: op, q: ap, owner: owner, kind: 'attr' });
     });
 
@@ -267,7 +289,7 @@
         // 键必须带宿主：不同实体下可以有同名属性（学生.姓名 / 教师.姓名），
         // 只按属性名当键会让两者的违规标记串到一起
         id: attrKey(a[0], a[1]), kind: 'attr', owner: a[0], name: a[1],
-        poly: ellipseBox(a[2], a[3], AW, AH)
+        poly: ellipseBox(a[2], a[3], attrW(a[1]), AH)
       });
     });
 
@@ -369,7 +391,7 @@
 
     m.attrs.forEach(function (a) {
       var col = (hl && m.badIds[attrKey(a[0], a[1])]) ? '#dc2626' : '#000000';
-      L.push('<ellipse cx="' + f1(a[2]) + '" cy="' + f1(a[3]) + '" rx="' + f1(AW / 2) +
+      L.push('<ellipse cx="' + f1(a[2]) + '" cy="' + f1(a[3]) + '" rx="' + f1(attrW(a[1]) / 2) +
              '" ry="' + f1(AH / 2) + '" fill="none" stroke="' + col +
              '" stroke-width="' + f1(SW) + '"/>');
     });
@@ -395,7 +417,9 @@
       L.push('<text x="' + f1(a[2]) + '" y="' + f1(a[3] + 5) + '" ' + F +
              ' font-size="15" fill="#000000">' + esc(name) + '</text>');
       if (a[4]) {
-        var half = name.length * 15 / 2;
+        // 保持历史口径 len*15（ASCII 也按全角算，下划线偏宽）——
+      // 改成 textW 会动已提交的 golden，属另一件事，不在本次范围
+      var half = name.length * 15 / 2;
         L.push('<line x1="' + f1(a[2] - half) + '" y1="' + f1(a[3] + 11) + '" x2="' +
                f1(a[2] + half) + '" y2="' + f1(a[3] + 11) +
                '" stroke="#000000" stroke-width="1.0"/>');
@@ -460,9 +484,10 @@
 
     function d2(p, q) { return Math.pow(p[0] - q[0], 2) + Math.pow(p[1] - q[1], 2); }
 
-    function segOf(owner, cx, cy) {
+    function segOf(owner, cx, cy, w) {
       var o = nodes[owner];
-      return shrink(edgePoint(o, cx, cy), ellipseEdge(cx, cy, AW, AH, o.cx, o.cy), 2);
+      return shrink(edgePoint(o, cx, cy),
+                    ellipseEdge(cx, cy, w === undefined ? AW : w, AH, o.cx, o.cy), 2);
     }
 
     function lineClear(owner, s, t, extra) {
@@ -487,6 +512,7 @@
       var items = byOwner[owner];
       var n = items.length;
       var step = 2 * Math.PI / n;
+      var ws = items.map(function (a) { return attrW(a[1]); });   // 各自的椭圆宽
       var got = null;
 
       for (var ring = 0; ring < rings && !got; ring++) {
@@ -497,14 +523,14 @@
           for (var m = 0; m < n; m++) {
             var th = phi + step * m;
             var cx = o.cx + r * Math.cos(th), cy = o.cy + r * Math.sin(th);
-            var poly = ellipseBox(cx, cy, AW, AH);
+            var poly = ellipseBox(cx, cy, ws[m], AH);
             if (boxes.some(function (b) { return b.id !== owner && hit(poly, b.poly); })) { ok = false; break; }
             if (lines.some(function (sg) { return polyCross(sg[0], sg[1], poly); })) { ok = false; break; }
             if (spots.some(function (sp) { return hit(poly, sp[2]); })) { ok = false; break; }
             spots.push([cx, cy, poly]);
           }
           if (!ok) continue;
-          var trial = spots.map(function (sp) { return [sp[0], sp[1], segOf(owner, sp[0], sp[1])]; });
+          var trial = spots.map(function (sp, mm) { return [sp[0], sp[1], segOf(owner, sp[0], sp[1], ws[mm])]; });
           var mates = spots.map(function (sp) { return sp[2]; });
           var bad = false;
           for (var j = 0; j < trial.length; j++) {
@@ -519,7 +545,7 @@
       if (got) {
         items.forEach(function (a, k) {
           a[2] = got[k][0]; a[3] = got[k][1];
-          boxes.push({ id: owner + '.' + a[1], poly: ellipseBox(got[k][0], got[k][1], AW, AH) });
+          boxes.push({ id: owner + '.' + a[1], poly: ellipseBox(got[k][0], got[k][1], ws[k], AH) });
           lines.push(got[k][2]);
           placed++;
         });
@@ -528,16 +554,17 @@
 
       // 退化：逐个贪心，围着宿主从内环往外找一个放得下的位置
       items.forEach(function (a) {
+        var w = attrW(a[1]);
         var spot = null;
         for (var ring = 0; ring < rings + 2 && !spot; ring++) {
           var r = r0 + ring * rStep;
           for (var k = 0; k < 72; k++) {
             var th = 2 * Math.PI * k / 72;
             var cx = o.cx + r * Math.cos(th), cy = o.cy + r * Math.sin(th);
-            var poly = ellipseBox(cx, cy, AW, AH);
+            var poly = ellipseBox(cx, cy, w, AH);
             if (boxes.some(function (b) { return b.id !== owner && hit(poly, b.poly); })) continue;
             if (lines.some(function (sg) { return polyCross(sg[0], sg[1], poly); })) continue;
-            var seg = segOf(owner, cx, cy);
+            var seg = segOf(owner, cx, cy, w);
             if (!lineClear(owner, seg[0], seg[1], null)) continue;
             spot = [cx, cy, seg];
             break;
@@ -545,7 +572,7 @@
         }
         if (spot) {
           a[2] = spot[0]; a[3] = spot[1];
-          boxes.push({ id: owner + '.' + a[1], poly: ellipseBox(spot[0], spot[1], AW, AH) });
+          boxes.push({ id: owner + '.' + a[1], poly: ellipseBox(spot[0], spot[1], w, AH) });
           lines.push(spot[2]);
           placed++;
         } else {

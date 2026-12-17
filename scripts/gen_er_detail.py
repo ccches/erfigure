@@ -25,12 +25,39 @@ import json
 import math
 import os
 import sys
+import unicodedata
 
 FONT = "SimSun, 宋体, serif"
 EW, EH = 150, 54           # 实体矩形
 DW, DH = 140, 60           # 联系菱形
-AW, AH = 120, 40           # 属性椭圆
+AW, AH = 120, 40           # 属性椭圆（宽度下限；实际宽度见 attr_w）
 SW = 1.2
+
+# 属性文字的字号（与 build() 里 font-size="15" 同源）
+ATTR_FS = 15
+ATTR_PAD = 24              # 文字两侧留白（椭圆在文字半高处比整宽窄，故留足）
+
+
+def text_w(s):
+    """估算文字像素宽：CJK/全角按 1.0em，其余按 0.55em。
+
+    与 SKILL.md「汉字约 0.53em」同口径；ASCII 取略大的 0.55 以免低估。
+    """
+    w = 0.0
+    for ch in s:
+        ea = unicodedata.east_asian_width(ch)
+        w += ATTR_FS * (1.0 if ea in ('W', 'F') else 0.55)
+    return w
+
+
+def attr_w(name):
+    """属性椭圆的宽度：按文字宽度自适应，但不小于原来的 AW。
+
+    椭圆在文字半高处可用的水平宽度是 2*rx*sqrt(1-(h/ry)^2)（ry=AH/2、
+    h=ATTR_FS/2 时约 0.93*W），所以 W 取 text_w + ATTR_PAD 即够。
+    短名仍返回 AW —— 对既有示例是 no-op，回归基线不变。
+    """
+    return max(float(AW), math.ceil(text_w(name) + ATTR_PAD))
 
 # 内置示例规格：局部图（学生 ─选修─ 课程，含「选修」这条 m:n 联系自身的属性），
 # 与 examples/case2-detail/spec.json 等价
@@ -89,11 +116,29 @@ def load_spec(path=None):
     """读规格：给了 path 就用外部 JSON，否则用内置规格。
 
     顶层写 `"auto_attrs": true` 表示忽略规格里的属性坐标、全部重排。
+
+    喂错规格种类时给出明确提示，而不是抛一个裸 KeyError：
+    「总图规格」（顶层 entities / relations）不是本模块的输入，该走 gen。
     """
     if not path:
         return _builtin_spec()
     with open(path, encoding='utf-8') as f:
         raw = json.load(f)
+    if 'nodes' not in raw:
+        if 'entities' in raw:
+            raise SystemExit(
+                '规格种类不对：%s 是「总图规格」（顶层 entities / relations），'
+                '本命令要的是「局部图规格」（顶层 nodes / attrs / relations）。\n'
+                '  → 只出总图：python scripts/erfigure.py gen %s -o out.svg\n'
+                '  → 要带属性：先升格成局部图规格，再走本命令：\n'
+                '      python scripts/erfigure.py from-ddl schema.sql -o spec.json --detail'
+                % (path, path))
+        raise SystemExit(
+            '规格缺 "nodes" 键：%s 不是可用的局部图规格。\n'
+            '  局部图规格形如 {"W": , "H": , "nodes": {id: {kind, label, sub, cx, cy}}, '
+            '"attrs": [[宿主, 属性名, cx, cy, 是否主键]], "relations": [[菱形id, A, B, 基数A, 基数B]]}\n'
+            '  → 从建表脚本生成：python scripts/erfigure.py from-ddl schema.sql '
+            '-o spec.json --detail' % path)
     spec = {
         'W': raw['W'], 'H': raw['H'],
         'nodes': {k: dict(v) for k, v in raw['nodes'].items()},
@@ -253,7 +298,7 @@ def build(spec=None):
             op = rect_edge(o['cx'], o['cy'], EW, EH, cx, cy)
         else:
             op = diamond_edge(o['cx'], o['cy'], DW, DH, cx, cy)
-        ap = ellipse_edge(cx, cy, AW, AH, o['cx'], o['cy'])
+        ap = ellipse_edge(cx, cy, attr_w(name), AH, o['cx'], o['cy'])
         lines.append((op, ap, owner))
 
     # 3) 框集合（自检 + 绘制）
@@ -264,7 +309,8 @@ def build(spec=None):
     for owner, name, cx, cy, key in ATTRS:
         # 键带宿主 —— 不同实体下可以有同名属性（学生.姓名 / 教师.姓名），
         # 只按属性名当键会让两者的报错信息混在一起，分不清是哪一个
-        boxes.append(('attr:%s.%s' % (owner, name), ellipse_box(cx, cy, AW, AH)))
+        boxes.append(('attr:%s.%s' % (owner, name),
+                      ellipse_box(cx, cy, attr_w(name), AH)))
 
     # ---------------- 自检 ----------------
     out_of = [(b[0], x, y) for b in boxes for x, y in b[1] if x < 0 or y < 0 or x > W or y > H]
@@ -324,7 +370,8 @@ def build(spec=None):
 
     for owner, name, cx, cy, key in ATTRS:
         L.append('<ellipse cx="%.1f" cy="%.1f" rx="%.1f" ry="%.1f" fill="none" '
-                 'stroke="#000000" stroke-width="%.1f"/>' % (cx, cy, AW / 2.0, AH / 2.0, SW))
+                 'stroke="#000000" stroke-width="%.1f"/>'
+                 % (cx, cy, attr_w(name) / 2.0, AH / 2.0, SW))
 
     F = 'font-family="%s" text-anchor="middle"' % FONT
     for nid, n in NODES.items():
@@ -341,6 +388,8 @@ def build(spec=None):
         L.append('<text x="%.1f" y="%.1f" %s font-size="15" fill="#000000">%s</text>'
                  % (cx, cy + 5, F, name))
         if key:
+            # 保持历史口径 len*15（ASCII 也按全角算，下划线偏宽）——
+            # 改成 text_w 会动已提交的 golden，属另一件事，不在本次范围
             half = len(name) * 15 / 2.0
             L.append('<line x1="%.1f" y1="%.1f" x2="%.1f" y2="%.1f" stroke="#000000" '
                      'stroke-width="1.0"/>' % (cx - half, cy + 11, cx + half, cy + 11))
@@ -405,7 +454,7 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
     if not todo:
         return 0, 0
 
-    r0 = max(EW, DW) / 2.0 + AW / 2.0 + gap     # 内环半径
+    r0 = max(EW, DW) / 2.0 + AW / 2.0 + gap     # 内环半径（保底用 AW）
     r_step = AH + gap                            # 每往外一环的增量
     rings = 6
 
@@ -428,10 +477,11 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
     out = [[a[0], a[1], a[2], a[3], a[4]] for a in attrs]
     failed = []
 
-    def seg_of(owner, cx, cy):
+    def seg_of(owner, cx, cy, w=None):
         o = nodes[owner]
         return shrink(_edge_point(o, cx, cy),
-                      ellipse_edge(cx, cy, AW, AH, o['cx'], o['cy']), 2.0)
+                      ellipse_edge(cx, cy, AW if w is None else w, AH,
+                                   o['cx'], o['cy']), 2.0)
 
     def line_clear(owner, s, t, extra=()):
         """挂线不穿别人的框、不与已定挂线真交叉。"""
@@ -452,6 +502,7 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
         o = nodes[owner]
         n = len(idxs)
         step = 2.0 * math.pi / n
+        ws = [attr_w(attrs[i][1]) for i in idxs]      # 每个属性各自的椭圆宽
         got = None
         for ring in range(rings):                           # ① 等角均匀 + 相位扫描
             r = r0 + ring * r_step
@@ -462,7 +513,7 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
                     th = phi + step * m
                     cx = o['cx'] + r * math.cos(th)
                     cy = o['cy'] + r * math.sin(th)
-                    poly = ellipse_box(cx, cy, AW, AH)
+                    poly = ellipse_box(cx, cy, ws[m], AH)
                     if any(bid != owner and _hit(poly, bpoly) for bid, bpoly in boxes):
                         ok = False
                         break
@@ -477,7 +528,8 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
                     spots.append((cx, cy, poly))
                 if not ok:
                     continue
-                trial = [(cx, cy, seg_of(owner, cx, cy)) for cx, cy, _ in spots]
+                trial = [(cx, cy, seg_of(owner, cx, cy, ws[m]))
+                         for m, (cx, cy, _) in enumerate(spots)]
                 mates = [p for _, _, p in spots]
                 bad = False
                 for j, (cx, cy, (s, t)) in enumerate(trial):
@@ -496,12 +548,14 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
             for k, i in enumerate(idxs):
                 cx, cy, s, t = got[k]
                 out[i][2], out[i][3] = cx, cy
-                boxes.append(('%s.%s' % (owner, out[i][1]), ellipse_box(cx, cy, AW, AH)))
+                boxes.append(('%s.%s' % (owner, out[i][1]),
+                              ellipse_box(cx, cy, ws[k], AH)))
                 lines.append((s, t))
             continue
 
         # ② 退化：逐个贪心，围着宿主从内环往外找一个放得下的位置
         for i in idxs:                                      # ② 退化：逐个贪心
+            w = attr_w(attrs[i][1])
             spot = None
             for ring in range(rings + 2):
                 r = r0 + ring * r_step
@@ -509,12 +563,12 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
                     th = 2.0 * math.pi * k / 72
                     cx = o['cx'] + r * math.cos(th)
                     cy = o['cy'] + r * math.sin(th)
-                    poly = ellipse_box(cx, cy, AW, AH)
+                    poly = ellipse_box(cx, cy, w, AH)
                     if any(bid != owner and _hit(poly, bpoly) for bid, bpoly in boxes):
                         continue
                     if any(poly_cross(ts, tt, poly) for ts, tt in lines):
                         continue
-                    s, t = seg_of(owner, cx, cy)
+                    s, t = seg_of(owner, cx, cy, w)
                     if not line_clear(owner, s, t):
                         continue
                     spot = (cx, cy, s, t)
@@ -524,7 +578,8 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
             if spot:
                 cx, cy, s, t = spot
                 out[i][2], out[i][3] = cx, cy
-                boxes.append(('%s.%s' % (owner, out[i][1]), ellipse_box(cx, cy, AW, AH)))
+                boxes.append(('%s.%s' % (owner, out[i][1]),
+                              ellipse_box(cx, cy, w, AH)))
                 lines.append((s, t))
             else:
                 failed.append(i)
@@ -538,7 +593,8 @@ def layout_attrs(spec, gap=20.0, margin=24.0):
     # 按实际内容整体居中 + 重定画布
     polys = [rect_box(n['cx'], n['cy'], EW, EH) if n['kind'] == 'rect'
              else diamond_box(n['cx'], n['cy'], DW, DH) for n in nodes.values()]
-    polys += [ellipse_box(a[2], a[3], AW, AH) for a in out if a[2] is not None]
+    polys += [ellipse_box(a[2], a[3], attr_w(a[1]), AH)
+              for a in out if a[2] is not None]
     x0 = min(aabb(p)[0] for p in polys)
     y0 = min(aabb(p)[1] for p in polys)
     x1 = max(aabb(p)[2] for p in polys)

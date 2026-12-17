@@ -228,11 +228,27 @@ def load_spec(path):
         {"entities": [["id","中文名","表名",x,y], ...],
          "relations": [["联系名","A","B",x,y,"1","n"], ...], "W": , "H": }
     带 --spec 时本模块的内置常量（内置示例那张图）不参与绘制。
+
+    喂错规格种类时给出明确提示，而不是抛一个裸 KeyError：
+    「局部图规格」（顶层 nodes / attrs）不是本模块的输入，该走 detail。
     """
     import json
     global ENTITIES, RELATIONS, W, H
     with open(path, encoding='utf-8') as f:
         spec = json.load(f)
+    if 'entities' not in spec:
+        if 'nodes' in spec:
+            raise SystemExit(
+                '规格种类不对：%s 是「局部图规格」（顶层 nodes / attrs / relations），'
+                '本命令要的是「总图规格」（顶层 entities / relations）。\n'
+                '  → 改用：python scripts/erfigure.py detail %s -o out.svg'
+                % (path, path))
+        raise SystemExit(
+            '规格缺 "entities" 键：%s 不是可用的总图规格。\n'
+            '  总图规格形如 {"entities": [[id, 中文名, 表名, x, y], ...], '
+            '"relations": [[联系名, A, B, x, y, "1", "n"], ...], "W": , "H": }\n'
+            '  → 从建表脚本生成：python scripts/erfigure.py from-ddl schema.sql '
+            '-o spec.json' % path)
     ENTITIES = [tuple(e) for e in spec['entities']]
     RELATIONS = [tuple(r) for r in spec['relations']]
     W = spec.get('W', W)

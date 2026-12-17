@@ -144,6 +144,21 @@ SVG -> .../course-platform-er.svg | self-check OK
 `entities` 每项是 `[id, 中文名, 表名, 中心x, 中心y]`；`relations` 每项是
 `[联系名, 实体A, 实体B, 菱形中心x, 菱形中心y, A端基数, B端基数]`。
 
+### 两种规格别混喂
+
+| 种类 | 顶层键 | 吃它的命令 |
+|---|---|---|
+| **总图规格** | `entities` / `relations` / `W` / `H` | `gen` |
+| **局部图规格** | `nodes` / `attrs` / `relations` / `W` / `H` | `detail` / `views` / `scope` / `entities` / `web` |
+
+**看顶层键区分，不看文件名** —— 两者都常叫 `spec.json`。喂错不会抛裸 `KeyError`，
+而是明确告诉你这是哪一类、该改用哪条命令：
+
+```
+规格种类不对：spec.json 是「局部图规格」（顶层 nodes / attrs / relations），本命令要的是「总图规格」（顶层 entities / relations）。
+  → 改用：python scripts/erfigure.py detail spec.json -o out.svg
+```
+
 ### B. MySQL 建表脚本（`from-ddl`）
 
 自动做的事：
@@ -336,7 +351,7 @@ python scripts/erfigure.py detail out/singles/student.spec.json -o out/singles/r
 
 ```bash
 python scripts/erfigure.py entities spec.json -o out/singles --kind all --name label \
-       --html out/图册.html --title "智能家居系统 · E-R 图册"
+       --html out/图册.html --title "选课平台 · E-R 图册"
 ```
 
 一份离线 HTML，双击就开：**左侧三组 —— 整体 · 实体表 · 联系**，点哪张换哪张；
@@ -440,7 +455,7 @@ node scripts/render_svg2png.js out/fig.svg     # 输出到 out/png/
 ## 回归测试
 
 ```bash
-python tests/run_tests.py            # 144 项校验
+python tests/run_tests.py            # 149 项校验
 python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.json
 ```
 
@@ -448,7 +463,8 @@ python tests/run_tests.py --write    # 确认改动是有意的，重写 golden.
 导入器通用性夹具（显式外键 / 复合主键中间表 / 注释转义单引号）、路由分档、
 反向测试（故意重叠必须被检出并非 0 退出）、自动属性布局（确实重排了坐标、可复现、
 6×6 规模不退化）、多档视图与局部取图（三档各自的属性数 / 尺寸 / 自检、局部深度单调、
-两轴叠加）、单体图批量出口（每实体一张、每张只含一个节点且无联系、属性数对得上、
+两轴叠加、**`gen` 与 `detail --view global` 在同一坐标下 SVG 逐字节一致且四项自检结论相同**）、
+单体图批量出口（每实体一张、每张只含一个节点且无联系、属性数对得上、
 规格回灌后逐字节一致、无属性节点跳过并报告）、**图册页面**（张数对得上、条目带元数据、
 页里的 SVG 与磁盘产物逐字节一致、**每项都带几何数据且「用 spec 重画 == 磁盘 SVG」**、
 自包含无外链、含几何实现 / 节点命中层 / 撤销 / 导出 PNG / 导出坐标 / 画布跟随、
@@ -479,10 +495,16 @@ README 里的每张表都能用 `scripts/` 下的脚本重跑出来（都是确�
 
 1. **档 2 未实现**（见上）。大 schema 请用档 3 拆图。
 2. **属性深度要先定档**：全局（总）E-R 图按惯例不画属性（论文的标准做法），基本 E-R 图只留主键，详图才展开全部字段 —— 用 `--view` 切，别在一张图上既要「全局」又要「全属性」。详图的属性坐标可以留空、交给自动排位（见上）。
-3. **字宽是估算的。** 实体框按「汉字约 0.53em」定宽，换非等宽 CJK 字体时估宽可能偏小。
-4. **表注释若是坏字节无法还原。** 判据：含 `?` 且含非 ASCII。工具只检测并告警，
+3. **`gen` 与 `detail --view global` 的产物可能差 0.1px —— 这是规格精度差异，不是渲染分叉。**
+   `from-ddl --detail` 产出的局部图规格把节点坐标 `round(x, 1)` 截到一位小数，
+   而不带 `--detail` 的总图规格保留全精度。于是同一份 schema 走两条路，
+   尺寸与四项自检完全相同，但个别数字会差 0.1px（例：`y="144.6"` vs `y="144.5"`）。
+   两套渲染器在**同一套坐标下逐字节一致**，回归里有断言锁着。
+   要完全对齐就别混用：`--detail` 出的规格一路走 `detail` / `views` / `entities`，不带 `--detail` 的走 `gen`。
+4. **字宽是估算的。** 实体框按「汉字约 0.53em」定宽，换非等宽 CJK 字体时估宽可能偏小。
+5. **表注释若是坏字节无法还原。** 判据：含 `?` 且含非 ASCII。工具只检测并告警，
    不做猜测式还原 —— 猜出来的中文比明说「不可读」更危险。中文名请在 config 里补。
-5. **尽量别用命令行传中文。** 若把调用语句写进 `.ps1` 脚本，该脚本必须存成
+6. **尽量别用命令行传中文。** 若把调用语句写进 `.ps1` 脚本，该脚本必须存成
    UTF-8 **with BOM**，否则中文字面量会被 PowerShell 5.1 按 GBK 读坏，
    生成「内容乱码但自检依然全 0」的图。最稳的做法是把中文写进规格 JSON 或建表脚本的注释。
 

@@ -168,7 +168,8 @@ def parse_ddl(text):
         t = {'name': name, 'cols': [], 'pk': [], 'unique': [], 'index': [],
              'declared_fks': [], 'raw_comment': '', 'comment': '',
              'comment_broken': False, 'comment_repaired': False}
-        cm = re.search(r"COMMENT\s*=\s*'((?:[^']|'')*)'", tail, re.I)
+        # 表选项里 COMMENT 有两种写法：`COMMENT = 'x'` 与 `COMMENT 'x'`（后者更常见）。
+        cm = re.search(r"COMMENT\s*=?\s*'((?:[^']|'')*)'", tail, re.I)
         if cm:
             raw = cm.group(1).replace("''", "'")
             t['raw_comment'] = raw
@@ -211,6 +212,13 @@ def parse_ddl(text):
                 continue
             cm2 = re.search(r"COMMENT\s+'((?:[^']|'')*)'", it, re.I)
             ctex = cm2.group(1).replace("''", "'") if cm2 else ''
+            # 行内主键：`id bigint AUTO_INCREMENT PRIMARY KEY` —— 极常见写法，
+            # 以前只认表级 PRIMARY KEY(...)，会把这类表的主键整张丢掉（PK=-）。
+            # 判据要在「列定义」里找，且不能被 COMMENT 文本里的字样骗到。
+            if re.search(r'\bPRIMARY\s+KEY\b', re.sub(r"COMMENT\s+'(?:[^']|'')*'", '', it, flags=re.I), re.I):
+                cname = _unquote(it.split()[0])
+                if cname not in t['pk']:
+                    t['pk'].append(cname)
             t['cols'].append({
                 'name': _unquote(it.split()[0]),
                 'type': (re.match(r'^[`"]?[A-Za-z_][\w$]*[`"]?\s+(\S+)', it) or
@@ -379,12 +387,27 @@ def build_spec(tables, cfg, report):
 
 # ------------------------------------------------------------------ 升格为局部图规格
 
-def _col_label(c):
-    """列的中文名：优先用列注释，没有就退回列名。"""
+def _col_label(c, table=None, attr_labels=None):
+    """列的显示名：attr_labels 覆盖 > 列注释 > 列名。
+
+    attr_labels 用 `表名.列名` 定位（也可只写列名，全局生效），例如
+        {"fitness_profile.period_cycle_days": "周期天数",
+         "week_structure": "周结构"}
+    列注释常常是给开发看的说明句（枚举取值、JSON 结构、注意事项），
+    直接当属性名会溢出椭圆 —— 这里给一个显式的覆盖口。
+    """
+    if attr_labels:
+        if table:
+            hit = attr_labels.get('%s.%s' % (table, c['name']))
+            if hit:
+                return hit
+        hit = attr_labels.get(c['name'])
+        if hit:
+            return hit
     return (c.get('comment') or '').strip() or c['name']
 
 
-def build_detail(tables, entities, relations):
+def build_detail(tables, entities, relations, attr_labels=None):
     """把「总图规格」升格成「局部图规格」——实体/联系转节点，列转属性椭圆。
 
     列怎么取舍（概念模型口径，不是物理表口径）：
@@ -417,7 +440,7 @@ def build_detail(tables, entities, relations):
         for c in t['cols']:
             if c['name'] in fkcols:
                 continue
-            attrs.append([eid, _col_label(c), c['name'] in t['pk']])
+            attrs.append([eid, _col_label(c, table, attr_labels), c['name'] in t['pk']])
 
     # ② 联系自身列：只有 m:n 联系（ca=='m'）才承载中间表自己的列。
     # 同一对实体之间可能既有 m:n 联系、又有普通 1:n 外键 —— 例如「家庭 ─加入─ 用户」
@@ -440,7 +463,7 @@ def build_detail(tables, entities, relations):
         for c in jt['cols']:
             if c['name'] in fkcols:
                 continue
-            attrs.append([rid, _col_label(c), False])
+            attrs.append([rid, _col_label(c, jt['name'], attr_labels), False])
 
     return {'nodes': nodes, 'attrs': attrs, 'relations': rel_list}
 
@@ -522,7 +545,7 @@ def load_config(path):
         return {}
     with open(path, encoding='utf-8') as f:
         cfg = json.load(f)
-    for k in ('entity_labels', 'relation_labels', 'alias'):
+    for k in ('entity_labels', 'relation_labels', 'alias', 'attr_labels'):
         cfg.setdefault(k, {})
     for k in ('join_tables', 'force_entities', 'exclude_fks'):
         cfg.setdefault(k, [])
@@ -585,7 +608,8 @@ def convert(sql_text, cfg, do_route=True, optimize=None, detail=False):
     if detail:
         # 升格成局部图规格：列 → 属性椭圆（坐标留空，出图时按 --view 自动排位）
         import gen_er_detail as D
-        d = build_detail(tables, spec['entities'], spec['relations'])
+        d = build_detail(tables, spec['entities'], spec['relations'],
+                         cfg.get('attr_labels'))
         d['W'], d['H'] = spec['W'], spec['H']
         # 用副本跑一次自动排位 + 自检，只为报告「详图口径下放不放得下」，不改写出的坐标
         probe = {'W': d['W'], 'H': d['H'],

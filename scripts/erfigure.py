@@ -33,7 +33,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-__version__ = '0.9.0'
+__version__ = '0.9.3'
 
 
 # ----------------------------------------------------------------- 子命令实现
@@ -195,9 +195,9 @@ def build_album(items, title, sub, out, quiet=False):
     几何数据（items[i]['spec']），于是「查看」与「微调」是同一个页面 ——
     拖着改完可以直接导出 SVG / PNG / 坐标。每张图的改动各自独立。
 
-    数据来源仍是已经写出的产物：`items[i]['svg']` 是磁盘上那份 .svg 的字节
-    （未改动时导出即原文件），`items[i]['spec']` 是生成它的那套坐标。
-    两者在回归里互相锚定（core 用 spec 重画的 SVG 必须与 svg 字段逐字节相同）。
+    数据来源是生成它的那套坐标：`items[i]['spec']`。页面用内联的 core
+    按 spec 重画，产物与磁盘上那份 .svg **逐字节相同**（回归里逐张锚定）——
+    所以不需要再把 26 份 SVG 全文塞进 payload（实测占 69% 体积，纯冗余）。
     """
     ui_dir = os.path.normpath(os.path.join(HERE, os.pardir, 'webui'))
     tpl_path = os.path.join(ui_dir, 'album.template.html')
@@ -355,7 +355,6 @@ def cmd_entities(argv):
             'kind': 'whole',
             'nattrs': len(spec_w['attrs']),
             'file': wstem,
-            'svg': svg_w,
             'W': spec_w['W'], 'H': spec_w['H'],
             'hard': hard_w,
             'note': '整库 · %d 实体 · %d 联系 · 属性档位 %s'
@@ -411,7 +410,6 @@ def cmd_entities(argv):
                 'kind': node['kind'],
                 'nattrs': len(sub['attrs']),
                 'file': names[nid],
-                'svg': svg,
                 'W': sub['W'], 'H': sub['H'],
                 'hard': sum(1 for k in ('rect_out', 'box_overlap',
                                         'line_cross', 'line_thru') if chk[k]),

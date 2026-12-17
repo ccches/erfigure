@@ -99,6 +99,25 @@
   .sheet ul{margin:6px 0; padding-left:20px}
   .sheet code{background:#f4f6f9; padding:1px 5px; border-radius:4px; font-size:12px}
   .sheet .close{float:right; margin-top:-4px}
+
+  /* ---------------- 保存面板（自动下载被宿主拦掉时的兜底） ---------------- */
+  .sheet.save{width:min(720px,92vw)}
+  .sheet.save .lead{margin:0 0 4px; color:var(--muted); font-size:12.5px}
+  .sheet.save .prev{
+    margin:12px 0; padding:10px; text-align:center;
+    background:#fbfcfe; border:1px solid var(--line); border-radius:8px;
+    max-height:52vh; overflow:auto;
+  }
+  .sheet.save .prev img{max-width:100%; height:auto; background:#fff; border:1px solid var(--line)}
+  .sheet.save .prev textarea{
+    width:100%; height:210px; padding:8px; resize:vertical;
+    font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--ink);
+    border:1px solid var(--line); border-radius:6px; background:#fff;
+  }
+  .sheet.save .acts{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0 6px}
+  .sheet.save .msg{font-size:12px; color:var(--ok)}
+  .sheet.save .msg.err{color:var(--hard)}
+  .sheet.save .tip{margin:6px 0 0; font-size:12px; color:var(--muted)}
 </style>
 </head>
 <body>
@@ -201,6 +220,24 @@
       <li><kbd>方向键</kbd> 移动 1px，<kbd>Shift</kbd>+<kbd>方向键</kbd> 移动 10px</li>
       <li><kbd>0</kbd> 适应窗口 · <kbd>Esc</kbd> 取消选中</li>
     </ul>
+  </div>
+</div>
+
+<!-- 保存面板：页面被嵌在预览面板 / iframe 里时，浏览器不允许脚本直接落盘，
+     自动点击 <a download> 会退化成「跳转到 blob: 链接」并被宿主丢给系统。
+     这时改为把结果摆出来，由用户在自己发起的点击里保存。 -->
+<div class="modal" id="save">
+  <div class="sheet save">
+    <button class="close" id="bCloseSave">关闭</button>
+    <h2 id="saveTitle">保存</h2>
+    <p class="lead" id="saveLead"></p>
+    <div class="prev" id="savePrev"></div>
+    <div class="acts">
+      <button class="pri" id="bSaveFile">保存到本地</button>
+      <button id="bSaveCopy">复制到剪贴板</button>
+      <span class="msg" id="saveMsg"></span>
+    </div>
+    <p class="tip">浏览器若仍拦截下载：在上面的预览图上<b>点右键 → 图片另存为</b>，或把图直接拖到桌面 / 文件夹里。</p>
   </div>
 </div>
 
@@ -479,18 +516,128 @@
     };
   }
 
-  function downloadBlob(name, blob) {
+  /* ---------------------------------------------------- 落盘
+
+     两条路，取决于页面跑在哪：
+
+     · 顶层页面（双击打开 / 普通浏览器标签）—— <a download> 直接落盘，保持原样。
+     · 被嵌在预览面板 / iframe 里 —— 浏览器不认脚本发起的 download，那次点击会
+       退化成「跳转到 blob: 链接」，宿主再把它丢给系统，于是弹出
+       「获取打开此 'blob:' 链接的应用」。所以这里**不自动点**，改为把结果摆进
+       保存面板，由用户在自己发起的点击里保存（预览图可右键另存 / 拖到文件夹）。
+
+     PNG 尤其要注意：栅格化是异步的（img.onload → canvas.toBlob），等到回调时
+     用户手势早就没了，这也是它比 SVG / 坐标更容易踩坑的原因。               */
+
+  function framed() {
+    try { if (window.self !== window.top) return true; } catch (e) { return true; }
+    // 内嵌 WebView（Electron 系宿主）同样会拦下脚本发起的下载
+    return /Electron|WorkBuddy|CodeBuddy/i.test(navigator.userAgent || '');
+  }
+
+  function canAutoDownload() {
+    return !framed() && ('download' in document.createElement('a'));
+  }
+
+  var SAV = { name: '', blob: null, url: '', text: '' };
+
+  function autoDownload(name, blob) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
-    document.body.appendChild(a); a.click();
-    document.body.removeChild(a);
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
   }
 
-  function download(name, text, mime) {
-    downloadBlob(name, new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' }));
+  function saveMsg(text, isErr) {
+    var el = document.getElementById('saveMsg');
+    el.textContent = text || '';
+    el.className = 'msg' + (isErr ? ' err' : '');
   }
+
+  function openSavePanel(name, blob, text) {
+    if (SAV.url) { try { URL.revokeObjectURL(SAV.url); } catch (e) { /* 忽略 */ } }
+    SAV.name = name; SAV.blob = blob; SAV.text = text || '';
+    SAV.url = URL.createObjectURL(blob);
+
+    document.getElementById('saveTitle').textContent = '保存 ' + name;
+    document.getElementById('saveLead').textContent =
+      '当前页面嵌在预览面板里，浏览器不允许脚本直接写文件（' +
+      Math.max(1, Math.round(blob.size / 1024)) + ' KB）。点下面的按钮保存。';
+
+    var prev = document.getElementById('savePrev');
+    prev.innerHTML = '';
+    if (/^image\//.test(blob.type || '')) {
+      var img = document.createElement('img');
+      img.src = SAV.url; img.alt = name;
+      prev.appendChild(img);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.readOnly = true; ta.spellcheck = false;
+      ta.value = SAV.text;
+      prev.appendChild(ta);
+    }
+    saveMsg('');
+    document.getElementById('save').classList.add('on');
+  }
+
+  function closeSavePanel() {
+    document.getElementById('save').classList.remove('on');
+  }
+
+  /* 返回 true = 已自动落盘；false = 改走保存面板（调用方据此改提示语）。 */
+  function downloadBlob(name, blob, text) {
+    if (canAutoDownload()) { autoDownload(name, blob); return true; }
+    openSavePanel(name, blob, text);
+    return false;
+  }
+
+  function download(name, text, mime) {
+    return downloadBlob(name, new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' }),
+                        text);
+  }
+
+  /* 保存面板上的两个按钮：都跑在用户自己的点击里（有手势），浏览器才认。 */
+  document.getElementById('bSaveFile').addEventListener('click', function () {
+    if (!SAV.blob) return;
+    try {
+      autoDownload(SAV.name, SAV.blob);
+      saveMsg('已触发下载 —— 若没反应，用右键另存为');
+    } catch (e) {
+      saveMsg('下载被拦截：' + (e && e.message ? e.message : '未知原因') +
+              '，请右键另存为', true);
+    }
+  });
+
+  document.getElementById('bSaveCopy').addEventListener('click', function () {
+    if (!SAV.blob) return;
+    var type = SAV.blob.type || '';
+    function fallbackText() {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        saveMsg('这个环境不支持剪贴板写入，请右键另存为', true); return;
+      }
+      navigator.clipboard.writeText(SAV.text).then(function () {
+        saveMsg('已复制文本到剪贴板');
+      }, function (e) {
+        saveMsg('复制失败：' + (e && e.message ? e.message : '被拒绝') + '，请右键另存为', true);
+      });
+    }
+    // 只有真 PNG 能进剪贴板（Word / PPT 粘贴的是位图）；SVG / JSON 复制的是文本
+    if (type === 'image/png' && navigator.clipboard && window.ClipboardItem) {
+      try {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': SAV.blob })]).then(
+          function () { saveMsg('已复制图片到剪贴板 —— 可直接粘贴进 Word / PPT'); },
+          function (e) {
+            saveMsg('复制失败：' + (e && e.message ? e.message : '被拒绝') + '，请右键另存为', true);
+          });
+      } catch (e) { fallbackText(); }
+    } else { fallbackText(); }
+  });
+
+  document.getElementById('bCloseSave').addEventListener('click', closeSavePanel);
+  document.getElementById('save').addEventListener('click', function (ev) {
+    if (ev.target === this) closeSavePanel();
+  });
 
   /* 状态栏临时提示：导出可能是异步的（PNG 栅格化），需要给个回声 */
   var msgTimer = 0;
@@ -510,9 +657,10 @@
     var bak = JSON.stringify(S);
     var dim = normalizeForExport();
     var m = C.computeModel(S, view, { W: dim.W, H: dim.H, follow: true });
-    download(stem() + '.svg', C.buildSvgDoc(m, dim.W, dim.H), 'image/svg+xml');
+    var auto = download(stem() + '.svg', C.buildSvgDoc(m, dim.W, dim.H), 'image/svg+xml');
     S = JSON.parse(bak);
     render();
+    setMsg(auto ? '已导出 SVG' : 'SVG 已备好 —— 请在弹出的面板里保存');
   }
 
   function exportJson() {
@@ -524,9 +672,12 @@
       attrs: S.attrs,
       relations: S.relations
     };
-    download(stem() + '.spec.json', JSON.stringify(payload, null, 2), 'application/json');
+    var auto = download(stem() + '.spec.json', JSON.stringify(payload, null, 2),
+                        'application/json');
     S = JSON.parse(bak);
     render();
+    setMsg(auto ? '已导出坐标 JSON —— 可用 erfigure detail 重出图'
+                : '坐标 JSON 已备好 —— 请在弹出的面板里保存');
   }
 
   /* ------------------------------------------------ PNG（浏览器端栅格化）
@@ -616,10 +767,12 @@
         setMsg('PNG 导出失败：' + (err && err.message ? err.message : '未知原因'), true);
         return;
       }
-      downloadBlob(stem() + '.png', blob);
-      setMsg('已导出 PNG —— ' + Math.round(dim.W * scale) + '×' + Math.round(dim.H * scale)
-             + ' px，' + Math.max(1, Math.round(blob.size / 1024)) + ' KB'
-             + (capped ? '（倍率已按画布上限收到 ' + scale + '×）' : ''), false);
+      var auto = downloadBlob(stem() + '.png', blob, '');
+      var size = Math.round(dim.W * scale) + '×' + Math.round(dim.H * scale) + ' px，'
+                 + Math.max(1, Math.round(blob.size / 1024)) + ' KB'
+                 + (capped ? '（倍率已按画布上限收到 ' + scale + '×）' : '');
+      setMsg(auto ? '已导出 PNG —— ' + size
+                  : 'PNG 已备好（' + size + '）—— 请在弹出的面板里保存', false);
     });
   }
 
@@ -687,7 +840,12 @@
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'y') {
       ev.preventDefault(); document.getElementById('bRedo').click(); return;
     }
-    if (ev.key === 'Escape') { sel = null; render(); return; }
+    if (ev.key === 'Escape') {
+      sel = null; render();
+      help.classList.remove('on');
+      closeSavePanel();
+      return;
+    }
     if (ev.key === '0') { fit(); return; }
 
     var step = ev.shiftKey ? 10 : 1;

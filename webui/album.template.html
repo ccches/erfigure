@@ -25,12 +25,15 @@
 
   /* ---------------- 侧边栏 ---------------- */
   .side{
-    width:270px; flex:0 0 270px; min-height:0;
+    width:300px; flex:0 0 300px; min-height:0;
     background:var(--side); border-right:1px solid var(--line);
     display:flex; flex-direction:column;
   }
   .side header{padding:13px 14px 10px; border-bottom:1px solid var(--line)}
-  .side header h1{margin:0; font-size:14px; font-weight:600; letter-spacing:.2px}
+  .side header h1{
+    margin:0; font-size:14px; font-weight:600; letter-spacing:.2px;
+    line-height:1.4; overflow-wrap:break-word;
+  }
   .side header p{margin:4px 0 0; font-size:11.5px; color:var(--muted)}
   .find{padding:9px 12px; border-bottom:1px solid var(--line)}
   .find input{
@@ -44,26 +47,32 @@
     letter-spacing:.6px; text-transform:uppercase;
   }
   .item{
-    display:flex; align-items:center; gap:8px; padding:6px 14px 6px 13px;
-    cursor:pointer; border-left:3px solid transparent; white-space:nowrap;
+    display:grid; grid-template-columns:auto 1fr auto; align-items:center;
+    column-gap:8px; row-gap:1px;
+    padding:6px 14px 6px 13px;
+    cursor:pointer; border-left:3px solid transparent;
   }
   .item:hover{background:#eef2f8}
   .item.on{background:var(--accent-soft); border-left-color:var(--accent)}
   .item.on .nm{font-weight:600}
   .dot{
-    width:9px; height:9px; flex:0 0 9px; border:1.5px solid var(--muted);
+    grid-column:1; grid-row:1 / span 2; align-self:center;
+    width:9px; height:9px; border:1.5px solid var(--muted);
     border-radius:2px; background:#fff;
   }
   .dot.diamond{transform:rotate(45deg); border-radius:1px; border-color:#b45309}
   .dot.whole{
-    width:11px; height:11px; flex:0 0 11px; border-radius:3px;
+    width:11px; height:11px; border-radius:3px;
     border-color:var(--accent); background:var(--accent-soft);
   }
-  .nm{font-weight:500; overflow:hidden; text-overflow:ellipsis}
-  .en{color:var(--faint); font-size:11px; font-family:ui-monospace,Consolas,monospace;
-      overflow:hidden; text-overflow:ellipsis; flex:1}
+  /* 中文名一行、表名一行 —— 两者都长时不再互相挤，省掉横向省略号 */
+  .nm{font-weight:500; grid-column:2; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .en{grid-column:2; grid-row:2; color:var(--faint); font-size:11px;
+      font-family:ui-monospace,Consolas,monospace;
+      min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .en:empty{display:none}                 /* 整体图没有表名，别留一段空位 */
-  .ct{color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums; flex:0 0 auto}
+  .ct{grid-column:3; grid-row:1 / span 2; align-self:center;
+      color:var(--faint); font-size:11px; font-variant-numeric:tabular-nums}
   .empty{padding:14px; color:var(--faint); font-size:12px}
   .side footer{
     padding:8px 14px; border-top:1px solid var(--line);
@@ -81,12 +90,14 @@
     padding:9px 16px; background:var(--panel); border-bottom:1px solid var(--line);
     box-shadow:0 1px 2px rgba(16,24,40,.04); z-index:5;
   }
-  .ttl{min-width:0}
-  .ttl h2{margin:0; font-size:15px; font-weight:600}
-  .ttl p{margin:3px 0 0; font-size:11.5px; color:var(--muted)}
+  .ttl{min-width:0; flex:1 1 200px}
+  .ttl h2{margin:0; font-size:15px; font-weight:600;
+          overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .ttl p{margin:3px 0 0; font-size:11.5px; color:var(--muted);
+         overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .ttl code{font-family:ui-monospace,Consolas,monospace; color:var(--muted)}
   .spacer{flex:1}
-  .tools{display:flex; align-items:center; gap:6px; flex-wrap:wrap}
+  .tools{display:flex; align-items:center; gap:6px; flex-wrap:wrap; flex:0 1 auto}
   button{
     font:inherit; padding:4px 10px; border:1px solid var(--line); background:#fff;
     color:var(--ink); border-radius:6px; cursor:pointer; transition:.12s; white-space:nowrap;
@@ -148,7 +159,11 @@
   .stat.warn b{color:var(--soft)}
   #sMsg{color:var(--accent); white-space:nowrap}
   #sMsg.err{color:var(--hard)}
-  .hint{color:#9aa2b1; white-space:nowrap}
+  /* 操作提示很长：允许收缩并省略，完整内容在 title 里，窄屏不撑破状态栏 */
+  .hint{
+    color:#9aa2b1; white-space:nowrap;
+    flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis;
+  }
 
   /* ---------------- 帮助浮层 ---------------- */
   .modal{
@@ -166,6 +181,25 @@
   .sheet ul{margin:6px 0; padding-left:20px}
   .sheet code{background:#f4f6f9; padding:1px 5px; border-radius:4px; font-size:12px}
   .sheet .close{float:right; margin-top:-4px}
+
+  /* ---------------- 保存面板（自动下载被宿主拦掉时的兜底） ---------------- */
+  .sheet.save{width:min(720px,92vw)}
+  .sheet.save .lead{margin:0 0 4px; color:var(--muted); font-size:12.5px}
+  .sheet.save .prev{
+    margin:12px 0; padding:10px; text-align:center;
+    background:#fbfcfe; border:1px solid var(--line); border-radius:8px;
+    max-height:52vh; overflow:auto;
+  }
+  .sheet.save .prev img{max-width:100%; height:auto; background:#fff; border:1px solid var(--line)}
+  .sheet.save .prev textarea{
+    width:100%; height:210px; padding:8px; resize:vertical;
+    font:12px/1.5 ui-monospace,Consolas,monospace; color:var(--ink);
+    border:1px solid var(--line); border-radius:6px; background:#fff;
+  }
+  .sheet.save .acts{display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:10px 0 6px}
+  .sheet.save .msg{font-size:12px; color:var(--ok)}
+  .sheet.save .msg.err{color:var(--hard)}
+  .sheet.save .tip{margin:6px 0 0; font-size:12px; color:var(--muted)}
 </style>
 </head>
 <body>
@@ -180,8 +214,7 @@
     <kbd>↑</kbd> <kbd>↓</kbd> 切换 &nbsp; <kbd>+</kbd> <kbd>−</kbd> 缩放<br>
     <kbd>0</kbd> 适应窗口 &nbsp; <kbd>1</kbd> 原始大小 &nbsp; <kbd>/</kbd> 筛选<br>
     <span style="color:#aab2bf">每张图都能拖 —— 与编辑器同一套几何</span>
-  </footer>
-</aside>
+  </footer></aside>
 
 <main class="main">
   <div class="hd">
@@ -228,7 +261,7 @@
     <span class="stat" id="sPick">未选中</span>
     <span id="sMsg"></span>
     <span class="spacer"></span>
-    <span class="hint">拖 <b>矩形/菱形</b> 移动节点（属性跟随）· 拖 <b>椭圆</b> 单独移属性 · 空白处拖动画布 · 滚轮缩放 · <b>Shift+方向键</b> 微移</span>
+    <span class="hint" title="拖矩形/菱形移动节点（属性跟随）· 拖椭圆单独移属性 · 空白处拖动画布 · 滚轮缩放 · Shift+方向键微移 1px（加 Alt 为 10px）">拖 <b>矩形/菱形</b> 移动节点（属性跟随）· 拖 <b>椭圆</b> 单独移属性 · 空白处拖动画布 · 滚轮缩放 · <b>Shift+方向键</b> 微移</span>
   </div>
 </main>
 
@@ -246,7 +279,8 @@
     <ul>
       <li><b>矩形（实体）/ 菱形（联系）</b> —— 整块移动，挂在它身上的属性椭圆按相同位移跟随。</li>
       <li><b>椭圆（属性）</b> —— 只动自己，用于自动排位不理想时的个别落点微调。</li>
-      <li><b>空白处</b> —— 平移画布；<b>滚轮</b> 缩放；<kbd>Shift</kbd>+<kbd>方向键</kbd> 微移选中元素。</li>
+      <li><b>空白处</b> —— 平移画布；<b>滚轮</b> 缩放；<kbd>Shift</kbd>+<kbd>方向键</kbd> 微移 1px
+          （加按 <kbd>Alt</kbd> 变 10px）。</li>
     </ul>
 
     <h3>每张图各自独立</h3>
@@ -272,9 +306,27 @@
     <h3>快捷键</h3>
     <ul>
       <li><kbd>↑</kbd> <kbd>↓</kbd> 切换图 &nbsp; <kbd>+</kbd> <kbd>−</kbd> 缩放 &nbsp; <kbd>0</kbd> 适应 &nbsp; <kbd>1</kbd> 原始大小</li>
-      <li><kbd>Shift</kbd>+<kbd>方向键</kbd> 微移选中元素 &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> 撤销 / 重做</li>
-      <li><kbd>/</kbd> 筛选 &nbsp; <kbd>Esc</kbd> 取消选中</li>
+      <li><kbd>Shift</kbd>+<kbd>方向键</kbd> 微移 1px（+<kbd>Alt</kbd> = 10px） &nbsp; <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd> 撤销 / 重做</li>
+      <li><kbd>/</kbd> 筛选（空格分隔多个词，需全部命中） &nbsp; <kbd>Esc</kbd> 取消选中</li>
     </ul>
+  </div>
+</div>
+
+<!-- 保存面板：页面被嵌在预览面板 / iframe 里时，浏览器不允许脚本直接落盘，
+     自动点击 <a download> 会退化成「跳转到 blob: 链接」并被宿主丢给系统。
+     这时改为把结果摆出来，由用户在自己发起的点击里保存。 -->
+<div class="modal" id="save">
+  <div class="sheet save">
+    <button class="close" id="bCloseSave">关闭</button>
+    <h2 id="saveTitle">保存</h2>
+    <p class="lead" id="saveLead"></p>
+    <div class="prev" id="savePrev"></div>
+    <div class="acts">
+      <button class="pri" id="bSaveFile">保存到本地</button>
+      <button id="bSaveCopy">复制到剪贴板</button>
+      <span class="msg" id="saveMsg"></span>
+    </div>
+    <p class="tip">浏览器若仍拦截下载：在上面的预览图上<b>点右键 → 图片另存为</b>，或把图直接拖到桌面 / 文件夹里。</p>
   </div>
 </div>
 
@@ -324,9 +376,14 @@
     });
   }
 
-  document.getElementById('aTitle').textContent = D.title || 'E-R 图册';
+  /* 标题里的 ASCII 连字符会被浏览器当成可断点，「E-R 图册」被拆成「E-」+「R 图册」。
+     换成不换行连字符（U+2011）—— 视觉一样，折行时整词一起走。 */
+  function nbHyphen(s) { return String(s == null ? '' : s).replace(/-/g, '\u2011'); }
+
+  var aTitleText = nbHyphen(D.title || 'E-R 图册');
+  document.getElementById('aTitle').textContent = aTitleText;
   document.getElementById('aSub').textContent = D.sub || '';
-  document.title = D.title || 'E-R 图册';
+  document.title = D.title || 'E-R 图册';   // <title> 不折行，保持原样便于检索
 
   /* ---------------------------------------------------- 每张图的状态 */
 
@@ -560,7 +617,10 @@
       el.dataset.i = i;
       var kw = it.kind === 'whole' ? ' 整体 全局 总图 整库 全库'
                                    : (it.kind === 'diamond' ? ' 联系' : ' 实体');
-      el.dataset.k = (it.label + ' ' + it.en + kw).toLowerCase();
+      // 属性名也要进索引 —— 筛选框承诺了「筛选表名 / 属性」。
+      // 用 \u0000 连接，属性名里带空格也不会被当成两个词。
+      var attrNames = (it.spec.attrs || []).map(function (a) { return a[1]; }).join(' \u0000 ');
+      el.dataset.k = (it.label + ' ' + it.en + kw + ' ' + attrNames).toLowerCase();
       var right = it.kind === 'whole' ? '' : String(it.nattrs);
       el.innerHTML = '<span class="dot ' + (it.kind === 'whole' ? 'whole' : it.kind) + '"></span>'
         + '<span class="nm">' + esc(it.label) + '</span>'
@@ -705,7 +765,32 @@
     };
   }
 
-  function downloadBlob(name, blob) {
+  /* ---------------------------------------------------- 落盘
+
+     两条路，取决于页面跑在哪：
+
+     · 顶层页面（双击打开 / 普通浏览器标签）—— <a download> 直接落盘，保持原样。
+     · 被嵌在预览面板 / iframe 里 —— 浏览器不认脚本发起的 download，那次点击会
+       退化成「跳转到 blob: 链接」，宿主再把它丢给系统，于是弹出
+       「获取打开此 'blob:' 链接的应用」。所以这里**不自动点**，改为把结果摆进
+       保存面板，由用户在自己发起的点击里保存（预览图可右键另存 / 拖到文件夹）。
+
+     PNG 尤其要注意：栅格化是异步的（img.onload → canvas.toBlob），等到回调时
+     用户手势早就没了，这也是它比 SVG / 坐标更容易踩坑的原因。               */
+
+  function framed() {
+    try { if (window.self !== window.top) return true; } catch (e) { return true; }
+    // 内嵌 WebView（Electron 系宿主）同样会拦下脚本发起的下载
+    return /Electron|WorkBuddy|CodeBuddy/i.test(navigator.userAgent || '');
+  }
+
+  function canAutoDownload() {
+    return !framed() && ('download' in document.createElement('a'));
+  }
+
+  var SAV = { name: '', blob: null, url: '', text: '' };
+
+  function autoDownload(name, blob) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
@@ -713,9 +798,95 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
   }
 
-  function download(name, text, mime) {
-    downloadBlob(name, new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' }));
+  function saveMsg(text, isErr) {
+    var el = document.getElementById('saveMsg');
+    el.textContent = text || '';
+    el.className = 'msg' + (isErr ? ' err' : '');
   }
+
+  function openSavePanel(name, blob, text) {
+    if (SAV.url) { try { URL.revokeObjectURL(SAV.url); } catch (e) { /* 忽略 */ } }
+    SAV.name = name; SAV.blob = blob; SAV.text = text || '';
+    SAV.url = URL.createObjectURL(blob);
+
+    document.getElementById('saveTitle').textContent = '保存 ' + name;
+    document.getElementById('saveLead').textContent =
+      '当前页面嵌在预览面板里，浏览器不允许脚本直接写文件（' +
+      Math.max(1, Math.round(blob.size / 1024)) + ' KB）。点下面的按钮保存。';
+
+    var prev = document.getElementById('savePrev');
+    prev.innerHTML = '';
+    if (/^image\//.test(blob.type || '')) {
+      var img = document.createElement('img');
+      img.src = SAV.url; img.alt = name;
+      prev.appendChild(img);
+    } else {
+      var ta = document.createElement('textarea');
+      ta.readOnly = true; ta.spellcheck = false;
+      ta.value = SAV.text;
+      prev.appendChild(ta);
+    }
+    saveMsg('');
+    document.getElementById('save').classList.add('on');
+  }
+
+  function closeSavePanel() {
+    document.getElementById('save').classList.remove('on');
+  }
+
+  /* 返回 true = 已自动落盘；false = 改走保存面板（调用方据此改提示语）。 */
+  function downloadBlob(name, blob, text) {
+    if (canAutoDownload()) { autoDownload(name, blob); return true; }
+    openSavePanel(name, blob, text);
+    return false;
+  }
+
+  function download(name, text, mime) {
+    return downloadBlob(name, new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' }),
+                        text);
+  }
+
+  /* 保存面板上的两个按钮：都跑在用户自己的点击里（有手势），浏览器才认。 */
+  document.getElementById('bSaveFile').addEventListener('click', function () {
+    if (!SAV.blob) return;
+    try {
+      autoDownload(SAV.name, SAV.blob);
+      saveMsg('已触发下载 —— 若没反应，用右键另存为');
+    } catch (e) {
+      saveMsg('下载被拦截：' + (e && e.message ? e.message : '未知原因') +
+              '，请右键另存为', true);
+    }
+  });
+
+  document.getElementById('bSaveCopy').addEventListener('click', function () {
+    if (!SAV.blob) return;
+    var type = SAV.blob.type || '';
+    function fallbackText() {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) {
+        saveMsg('这个环境不支持剪贴板写入，请右键另存为', true); return;
+      }
+      navigator.clipboard.writeText(SAV.text).then(function () {
+        saveMsg('已复制文本到剪贴板');
+      }, function (e) {
+        saveMsg('复制失败：' + (e && e.message ? e.message : '被拒绝') + '，请右键另存为', true);
+      });
+    }
+    // 只有真 PNG 能进剪贴板（Word / PPT 粘贴的是位图）；SVG / JSON 复制的是文本
+    if (type === 'image/png' && navigator.clipboard && window.ClipboardItem) {
+      try {
+        navigator.clipboard.write([new ClipboardItem({ 'image/png': SAV.blob })]).then(
+          function () { saveMsg('已复制图片到剪贴板 —— 可直接粘贴进 Word / PPT'); },
+          function (e) {
+            saveMsg('复制失败：' + (e && e.message ? e.message : '被拒绝') + '，请右键另存为', true);
+          });
+      } catch (e) { fallbackText(); }
+    } else { fallbackText(); }
+  });
+
+  document.getElementById('bCloseSave').addEventListener('click', closeSavePanel);
+  document.getElementById('save').addEventListener('click', function (ev) {
+    if (ev.target === this) closeSavePanel();
+  });
 
   function stemOf(it) {
     return String(it.file || it.label || 'er-diagram').replace(/[\\/:*?"<>|]/g, '_');
@@ -724,18 +895,15 @@
   function exportSvg() {
     var it = ITEMS[cur], st = ST[cur];
     if (!it || !st) return;
-    if (!isDirty(st)) {          // 没动过 → 直接给原文件，保证与磁盘逐字节一致
-      download(stemOf(it) + '.svg', it.svg, 'image/svg+xml');
-      setMsg('已导出 SVG（未改动，与原文件逐字节一致）');
-      return;
-    }
+    var dirty = isDirty(st);
     var bak = JSON.stringify(st.S);
-    var dim = normalizeForExport(st);
-    var m = C.computeModel(st.S, st.view, { W: dim.W, H: dim.H, follow: true });
-    download(stemOf(it) + '.svg', C.buildSvgDoc(m, dim.W, dim.H), 'image/svg+xml');
-    st.S = JSON.parse(bak);
-    render(cur);
-    setMsg('已导出 SVG（含你的改动）');
+    var dim = dirty ? normalizeForExport(st) : { W: st.W, H: st.H };
+    var m = C.computeModel(st.S, st.view,
+                           { W: dim.W, H: dim.H, follow: dirty });
+    var auto = download(stemOf(it) + '.svg', C.buildSvgDoc(m, dim.W, dim.H), 'image/svg+xml');
+    if (dirty) { st.S = JSON.parse(bak); render(cur); }
+    var tail = dirty ? '（含你的改动）' : '（未改动，与原文件逐字节一致）';
+    setMsg(auto ? '已导出 SVG' + tail : 'SVG 已备好 —— 请在弹出的面板里保存' + tail);
   }
 
   function exportJson() {
@@ -747,10 +915,12 @@
       W: dim.W, H: dim.H,
       nodes: st.S.nodes, attrs: st.S.attrs, relations: st.S.relations
     };
-    download(stemOf(it) + '.spec.json', JSON.stringify(payload, null, 2), 'application/json');
+    var auto = download(stemOf(it) + '.spec.json', JSON.stringify(payload, null, 2),
+                        'application/json');
     st.S = JSON.parse(bak);
     render(cur);
-    setMsg('已导出坐标 JSON —— 可用 erfigure detail 重出图');
+    setMsg(auto ? '已导出坐标 JSON —— 可用 erfigure detail 重出图'
+                : '坐标 JSON 已备好 —— 请在弹出的面板里保存');
   }
 
   /* ------------------------------------------------ PNG（浏览器端栅格化）
@@ -842,10 +1012,12 @@
         setMsg('PNG 导出失败：' + (err && err.message ? err.message : '未知原因'), true);
         return;
       }
-      downloadBlob(stemOf(it) + '.png', blob);
-      setMsg('已导出 PNG —— ' + Math.round(dim.W * scale) + '×' + Math.round(dim.H * scale)
-             + ' px，' + Math.max(1, Math.round(blob.size / 1024)) + ' KB'
-             + (capped ? '（倍率已按画布上限收到 ' + scale + '×）' : ''), false);
+      var auto = downloadBlob(stemOf(it) + '.png', blob, '');
+      var size = Math.round(dim.W * scale) + '×' + Math.round(dim.H * scale) + ' px，'
+                 + Math.max(1, Math.round(blob.size / 1024)) + ' KB'
+                 + (capped ? '（倍率已按画布上限收到 ' + scale + '×）' : '');
+      setMsg(auto ? '已导出 PNG —— ' + size
+                  : 'PNG 已备好（' + size + '）—— 请在弹出的面板里保存');
     });
   }
 
@@ -921,9 +1093,12 @@
   /* ---------------------------------------------------- 筛选 */
 
   qEl.addEventListener('input', function () {
-    var k = qEl.value.trim().toLowerCase(), hit = 0;
+    // 多词 AND：空格分隔，每个词都要命中。「饮食 体重」只出饮食方案，不出别的表。
+    var words = qEl.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    var hit = 0;
     ROWS.forEach(function (el) {
-      var ok = !k || el.dataset.k.indexOf(k) >= 0;
+      var k = el.dataset.k;
+      var ok = words.every(function (w) { return k.indexOf(w) >= 0; });
       el.style.display = ok ? '' : 'none';
       if (ok) hit++;
     });
@@ -935,7 +1110,10 @@
     var em = document.getElementById('noHit');
     if (!hit && !em) {
       em = document.createElement('div');
-      em.id = 'noHit'; em.className = 'empty'; em.textContent = '没有匹配的表';
+      em.id = 'noHit'; em.className = 'empty';
+      em.textContent = words.length > 1
+        ? '没有同时命中这 ' + words.length + ' 个词的表'
+        : '没有匹配的表';
       list.appendChild(em);
     } else if (hit && em) { em.remove(); }
   });
@@ -962,9 +1140,10 @@
     }
 
     // Shift+方向键 → 微移选中元素（↑↓ 留给翻页）
+    // 步长 1px；按住 Alt 变 10px（大幅挪动时不用按十次）。
     if (ev.shiftKey && MOVE[k] && st && st.sel) {
       ev.preventDefault();
-      var s = 1;
+      var s = ev.altKey ? 10 : 1;
       snapshot(st);
       if (st.sel.kind === 'node') {
         var n = st.S.nodes[st.sel.id];
@@ -1004,6 +1183,7 @@
     else if (k === 'Escape') {
       if (st && st.sel) { st.sel = null; render(cur); }
       if (help.classList.contains('on')) help.classList.remove('on');
+      if (document.getElementById('save').classList.contains('on')) closeSavePanel();
     }
   });
 
